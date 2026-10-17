@@ -1,6 +1,7 @@
 # Plataforma Logística de Envíos
 
 **Equipo:** Escuderos de Sprite
+
 **Asignatura:** Sistemas Distribuidos, FI-UNAM
 
 ## Visión del proyecto
