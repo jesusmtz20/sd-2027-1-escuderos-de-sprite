@@ -4,7 +4,7 @@
 
 **Asignatura:** Sistemas Distribuidos, FI-UNAM
 
-## Visión del proyecto
+## Resumen del proyecto
 Plataforma logística distribuida para simplificar la gestión y el rastreo de envíos para usuarios sin experiencia. El sistema coordina el flujo de entrega entre clientes, operadores de sucursal y repartidores, garantizando alta disponibilidad, consistencia en cobros y un rastreo continuo a nivel nacional.
 
 ## Integrantes
