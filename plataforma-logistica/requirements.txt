@@ -1,0 +1,10 @@
+Django>=6.1,<6.2
+djangorestframework>=3.18,<3.19
+drf-spectacular>=0.28
+psycopg[binary]>=3.2
+gunicorn>=23.0
+whitenoise>=6.9
+
+# Pruebas
+pytest>=8.3
+pytest-django>=4.11

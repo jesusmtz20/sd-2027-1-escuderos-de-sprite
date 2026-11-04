@@ -1,0 +1,74 @@
+name: plataforma-logistica
+
+# Configuración común de los procesos de la aplicación
+x-app: &app
+  build: .
+  env_file:
+    - path: .env
+      required: false
+  environment:
+    DB_MOTOR: postgres
+    POSTGRES_HOST: db
+    POSTGRES_PORT: "5432"
+    POSTGRES_USER: ${POSTGRES_USER:-logistica}
+    POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-logistica}
+    DJANGO_DEBUG: ${DJANGO_DEBUG:-true}
+  volumes:
+    - .:/app
+  depends_on:
+    db:
+      condition: service_healthy
+
+services:
+  # Un solo servidor PostgreSQL con una base por módulo (+ "core" para Django)
+  db:
+    image: postgres:18
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-logistica}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-logistica}
+      POSTGRES_DB: logistica_core
+    volumes:
+      - datos_postgres:/var/lib/postgresql
+      - ./docker/postgres/crear_bases.sql:/docker-entrypoint-initdb.d/01_crear_bases.sql:ro
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d logistica_core"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  # API HTTP: aplica migraciones en todas las bases y levanta gunicorn
+  web:
+    <<: *app
+    command: >
+      sh -c "python manage.py migrar_todo &&
+             gunicorn config.wsgi:application --bind 0.0.0.0:8000 --workers 3 --timeout 30
+             --reload --access-logfile -"
+    ports:
+      - "8000:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/salud/', timeout=3)"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 10s
+
+  # Entrega los eventos de Gestión de detalles a Monitoreo y Notificaciones
+  worker-outbox:
+    <<: *app
+    command: python manage.py procesar_outbox --continuo
+    depends_on:
+      web:
+        condition: service_healthy
+
+  # Termina envíos que quedaron a medias (compensaciones pendientes)
+  conciliador:
+    <<: *app
+    command: python manage.py conciliar_envios --continuo --intervalo 60
+    depends_on:
+      web:
+        condition: service_healthy
+
+volumes:
+  datos_postgres:

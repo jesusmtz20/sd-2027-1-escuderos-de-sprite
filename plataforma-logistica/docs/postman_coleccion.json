@@ -1,0 +1,1420 @@
+{
+  "info": {
+    "name": "Plataforma Logística · Escuderos de Sprite",
+    "description": "Recorre las historias de usuario del PRD contra el monolito. Ejecuta las carpetas en orden. El rastreo se actualiza por eventos: espera ~5 s (worker del outbox) antes de consultar Monitoreo.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://localhost:8000"
+    },
+    {
+      "key": "guia",
+      "value": ""
+    },
+    {
+      "key": "envio_id",
+      "value": ""
+    },
+    {
+      "key": "guia_cancelable",
+      "value": ""
+    },
+    {
+      "key": "clave_fija",
+      "value": "demo-idempotencia-001"
+    }
+  ],
+  "item": [
+    {
+      "name": "0 · Público",
+      "item": [
+        {
+          "name": "Salud del sistema",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/salud/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "salud",
+                ""
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Tarifas y recargos",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/cobros/tarifas/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "cobros",
+                "tarifas",
+                ""
+              ]
+            },
+            "description": ""
+          }
+        },
+        {
+          "name": "Cotizar envío",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/cobros/cotizaciones/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "cobros",
+                "cotizaciones",
+                ""
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"origen_estado\": \"CDMX\",\n  \"destino_estado\": \"YUC\",\n  \"peso_kg\": 3.2,\n  \"largo_cm\": 30,\n  \"ancho_cm\": 20,\n  \"alto_cm\": 15,\n  \"servicio\": \"ESTANDAR\",\n  \"recoleccion_domicilio\": true,\n  \"valor_declarado\": 0\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Sucursales de Yucatán",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/operaciones/sucursales/?estado=YUC",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "operaciones",
+                "sucursales",
+                ""
+              ],
+              "query": [
+                {
+                  "key": "estado",
+                  "value": "YUC"
+                }
+              ]
+            },
+            "description": ""
+          }
+        }
+      ]
+    },
+    {
+      "name": "1 · Historia: generación y pago",
+      "item": [
+        {
+          "name": "Criterio 1 · Envío exitoso",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-User-Role",
+                "value": "CLIENTE"
+              },
+              {
+                "key": "X-User-Id",
+                "value": "cli-102"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/envios/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "envios",
+                ""
+              ]
+            },
+            "description": "Genera guía, queda CONFIRMADO y notifica al remitente.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"remitente\": {\n    \"nombre\": \"Ana Torres\",\n    \"email\": \"ana@example.com\",\n    \"telefono\": \"5512345678\"\n  },\n  \"origen\": {\n    \"calle\": \"Av. Insurgentes Sur\",\n    \"numero\": \"1602\",\n    \"colonia\": \"Crédito Constructor\",\n    \"ciudad\": \"Ciudad de México\",\n    \"estado\": \"CDMX\",\n    \"codigo_postal\": \"03940\"\n  },\n  \"destinatario\": {\n    \"nombre\": \"Carlos Pérez\",\n    \"telefono\": \"9991234567\"\n  },\n  \"destino\": {\n    \"calle\": \"Calle 60\",\n    \"numero\": \"491\",\n    \"colonia\": \"Centro\",\n    \"ciudad\": \"Mérida\",\n    \"estado\": \"YUC\",\n    \"codigo_postal\": \"97000\",\n    \"referencias\": \"Portón verde\"\n  },\n  \"paquete\": {\n    \"peso_kg\": 3.2,\n    \"largo_cm\": 30,\n    \"ancho_cm\": 20,\n    \"alto_cm\": 15,\n    \"descripcion_contenido\": \"Libros\",\n    \"valor_declarado\": 0\n  },\n  \"servicio\": \"ESTANDAR\",\n  \"modalidad\": \"RECOLECCION_DOMICILIO\",\n  \"pago\": {\n    \"numero_tarjeta\": \"4242424242424242\",\n    \"titular\": \"ANA TORRES\",\n    \"expiracion\": \"12/30\",\n    \"cvv\": \"123\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 201', () => pm.response.to.have.status(201));",
+                  "const datos = pm.response.json();",
+                  "if (datos.guia) { pm.collectionVariables.set('guia', datos.guia); }",
+                  "const datos = pm.response.json();",
+                  "if (datos.id) { pm.collectionVariables.set('envio_id', datos.id); }"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Criterio 2 · Pago rechazado",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-User-Role",
+                "value": "CLIENTE"
+              },
+              {
+                "key": "X-User-Id",
+                "value": "cli-102"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/envios/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "envios",
+                ""
+              ]
+            },
+            "description": "Fondos insuficientes: 402, sin guía, CANCELADO y aviso con el motivo.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"remitente\": {\n    \"nombre\": \"Ana Torres\",\n    \"email\": \"ana@example.com\",\n    \"telefono\": \"5512345678\"\n  },\n  \"origen\": {\n    \"calle\": \"Av. Insurgentes Sur\",\n    \"numero\": \"1602\",\n    \"colonia\": \"Crédito Constructor\",\n    \"ciudad\": \"Ciudad de México\",\n    \"estado\": \"CDMX\",\n    \"codigo_postal\": \"03940\"\n  },\n  \"destinatario\": {\n    \"nombre\": \"Carlos Pérez\",\n    \"telefono\": \"9991234567\"\n  },\n  \"destino\": {\n    \"calle\": \"Calle 60\",\n    \"numero\": \"491\",\n    \"colonia\": \"Centro\",\n    \"ciudad\": \"Mérida\",\n    \"estado\": \"YUC\",\n    \"codigo_postal\": \"97000\",\n    \"referencias\": \"Portón verde\"\n  },\n  \"paquete\": {\n    \"peso_kg\": 3.2,\n    \"largo_cm\": 30,\n    \"ancho_cm\": 20,\n    \"alto_cm\": 15,\n    \"descripcion_contenido\": \"Libros\",\n    \"valor_declarado\": 0\n  },\n  \"servicio\": \"ESTANDAR\",\n  \"modalidad\": \"RECOLECCION_DOMICILIO\",\n  \"pago\": {\n    \"numero_tarjeta\": \"4000000000009995\",\n    \"titular\": \"ANA TORRES\",\n    \"expiracion\": \"12/30\",\n    \"cvv\": \"123\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 402', () => pm.response.to.have.status(402));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Criterio 3 · Falla en Gestión de detalles",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-User-Role",
+                "value": "CLIENTE"
+              },
+              {
+                "key": "X-User-Id",
+                "value": "cli-102"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              },
+              {
+                "key": "X-Simular-Falla",
+                "value": "gestion.registrar"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/envios/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "envios",
+                ""
+              ]
+            },
+            "description": "Gestión falla 3 veces: se anula la preautorización, sin cargo, CANCELADO.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"remitente\": {\n    \"nombre\": \"Ana Torres\",\n    \"email\": \"ana@example.com\",\n    \"telefono\": \"5512345678\"\n  },\n  \"origen\": {\n    \"calle\": \"Av. Insurgentes Sur\",\n    \"numero\": \"1602\",\n    \"colonia\": \"Crédito Constructor\",\n    \"ciudad\": \"Ciudad de México\",\n    \"estado\": \"CDMX\",\n    \"codigo_postal\": \"03940\"\n  },\n  \"destinatario\": {\n    \"nombre\": \"Carlos Pérez\",\n    \"telefono\": \"9991234567\"\n  },\n  \"destino\": {\n    \"calle\": \"Calle 60\",\n    \"numero\": \"491\",\n    \"colonia\": \"Centro\",\n    \"ciudad\": \"Mérida\",\n    \"estado\": \"YUC\",\n    \"codigo_postal\": \"97000\",\n    \"referencias\": \"Portón verde\"\n  },\n  \"paquete\": {\n    \"peso_kg\": 3.2,\n    \"largo_cm\": 30,\n    \"ancho_cm\": 20,\n    \"alto_cm\": 15,\n    \"descripcion_contenido\": \"Libros\",\n    \"valor_declarado\": 0\n  },\n  \"servicio\": \"ESTANDAR\",\n  \"modalidad\": \"RECOLECCION_DOMICILIO\",\n  \"pago\": {\n    \"numero_tarjeta\": \"4242424242424242\",\n    \"titular\": \"ANA TORRES\",\n    \"expiracion\": \"12/30\",\n    \"cvv\": \"123\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 503', () => pm.response.to.have.status(503));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Idempotencia · ejecútala dos veces",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-User-Role",
+                "value": "CLIENTE"
+              },
+              {
+                "key": "X-User-Id",
+                "value": "cli-102"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{clave_fija}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/envios/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "envios",
+                ""
+              ]
+            },
+            "description": "La segunda vez responde la misma guía con el encabezado Idempotent-Replayed: true y no cobra de nuevo.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"remitente\": {\n    \"nombre\": \"Ana Torres\",\n    \"email\": \"ana@example.com\",\n    \"telefono\": \"5512345678\"\n  },\n  \"origen\": {\n    \"calle\": \"Av. Insurgentes Sur\",\n    \"numero\": \"1602\",\n    \"colonia\": \"Crédito Constructor\",\n    \"ciudad\": \"Ciudad de México\",\n    \"estado\": \"CDMX\",\n    \"codigo_postal\": \"03940\"\n  },\n  \"destinatario\": {\n    \"nombre\": \"Carlos Pérez\",\n    \"telefono\": \"9991234567\"\n  },\n  \"destino\": {\n    \"calle\": \"Calle 60\",\n    \"numero\": \"491\",\n    \"colonia\": \"Centro\",\n    \"ciudad\": \"Mérida\",\n    \"estado\": \"YUC\",\n    \"codigo_postal\": \"97000\",\n    \"referencias\": \"Portón verde\"\n  },\n  \"paquete\": {\n    \"peso_kg\": 3.2,\n    \"largo_cm\": 30,\n    \"ancho_cm\": 20,\n    \"alto_cm\": 15,\n    \"descripcion_contenido\": \"Libros\",\n    \"valor_declarado\": 0\n  },\n  \"servicio\": \"ESTANDAR\",\n  \"modalidad\": \"RECOLECCION_DOMICILIO\",\n  \"pago\": {\n    \"numero_tarjeta\": \"4242424242424242\",\n    \"titular\": \"ANA TORRES\",\n    \"expiracion\": \"12/30\",\n    \"cvv\": \"123\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Mis envíos",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-User-Role",
+                "value": "CLIENTE"
+              },
+              {
+                "key": "X-User-Id",
+                "value": "cli-102"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/envios/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "envios",
+                ""
+              ]
+            },
+            "description": ""
+          }
+        },
+        {
+          "name": "Mis notificaciones",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-User-Role",
+                "value": "CLIENTE"
+              },
+              {
+                "key": "X-User-Id",
+                "value": "cli-102"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/notificaciones/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "notificaciones",
+                ""
+              ]
+            },
+            "description": ""
+          }
+        },
+        {
+          "name": "Mis transacciones",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-User-Role",
+                "value": "CLIENTE"
+              },
+              {
+                "key": "X-User-Id",
+                "value": "cli-102"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/cobros/transacciones/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "cobros",
+                "transacciones",
+                ""
+              ]
+            },
+            "description": ""
+          }
+        }
+      ]
+    },
+    {
+      "name": "2 · Operación con recolección (CDMX → Mérida)",
+      "item": [
+        {
+          "name": "Operador CDMX · envíos de mi sucursal",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-User-Role",
+                "value": "OPERADOR_SUCURSAL"
+              },
+              {
+                "key": "X-User-Id",
+                "value": "op-cmx-01"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/operaciones/envios/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "operaciones",
+                "envios",
+                ""
+              ]
+            },
+            "description": ""
+          }
+        },
+        {
+          "name": "Operador CDMX · mis repartidores",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-User-Role",
+                "value": "OPERADOR_SUCURSAL"
+              },
+              {
+                "key": "X-User-Id",
+                "value": "op-cmx-01"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/operaciones/repartidores/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "operaciones",
+                "repartidores",
+                ""
+              ]
+            },
+            "description": ""
+          }
+        },
+        {
+          "name": "1. Asignar recolección",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-User-Role",
+                "value": "OPERADOR_SUCURSAL"
+              },
+              {
+                "key": "X-User-Id",
+                "value": "op-cmx-01"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/operaciones/envios/{{guia}}/eventos/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "operaciones",
+                "envios",
+                "{{guia}}",
+                "eventos",
+                ""
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"estado\": \"RECOLECCION_ASIGNADA\",\n  \"repartidor_id\": \"rep-cmx-01\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 201', () => pm.response.to.have.status(201));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Repartidor · ver domicilio de recolección",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-User-Role",
+                "value": "REPARTIDOR"
+              },
+              {
+                "key": "X-User-Id",
+                "value": "rep-cmx-01"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/operaciones/envios/{{guia}}/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "operaciones",
+                "envios",
+                "{{guia}}",
+                ""
+              ]
+            },
+            "description": ""
+          }
+        },
+        {
+          "name": "2. Repartidor recolecta",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-User-Role",
+                "value": "REPARTIDOR"
+              },
+              {
+                "key": "X-User-Id",
+                "value": "rep-cmx-01"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/operaciones/envios/{{guia}}/eventos/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "operaciones",
+                "envios",
+                "{{guia}}",
+                "eventos",
+                ""
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"estado\": \"RECOLECTADO\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 201', () => pm.response.to.have.status(201));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "3. Recibir en sucursal de origen",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-User-Role",
+                "value": "OPERADOR_SUCURSAL"
+              },
+              {
+                "key": "X-User-Id",
+                "value": "op-cmx-01"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/operaciones/envios/{{guia}}/eventos/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "operaciones",
+                "envios",
+                "{{guia}}",
+                "eventos",
+                ""
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"estado\": \"RECIBIDO_EN_SUCURSAL\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 201', () => pm.response.to.have.status(201));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "4. Despachar (en tránsito)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-User-Role",
+                "value": "OPERADOR_SUCURSAL"
+              },
+              {
+                "key": "X-User-Id",
+                "value": "op-cmx-01"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/operaciones/envios/{{guia}}/eventos/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "operaciones",
+                "envios",
+                "{{guia}}",
+                "eventos",
+                ""
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"estado\": \"EN_TRANSITO\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 201', () => pm.response.to.have.status(201));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "5. Recibir en sucursal de destino",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-User-Role",
+                "value": "OPERADOR_SUCURSAL"
+              },
+              {
+                "key": "X-User-Id",
+                "value": "op-yuc-01"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/operaciones/envios/{{guia}}/eventos/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "operaciones",
+                "envios",
+                "{{guia}}",
+                "eventos",
+                ""
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"estado\": \"EN_SUCURSAL_DESTINO\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 201', () => pm.response.to.have.status(201));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "6. Asignar reparto",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-User-Role",
+                "value": "OPERADOR_SUCURSAL"
+              },
+              {
+                "key": "X-User-Id",
+                "value": "op-yuc-01"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/operaciones/envios/{{guia}}/eventos/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "operaciones",
+                "envios",
+                "{{guia}}",
+                "eventos",
+                ""
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"estado\": \"EN_REPARTO\",\n  \"repartidor_id\": \"rep-yuc-01\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 201', () => pm.response.to.have.status(201));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "7. Entregar",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-User-Role",
+                "value": "REPARTIDOR"
+              },
+              {
+                "key": "X-User-Id",
+                "value": "rep-yuc-01"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/operaciones/envios/{{guia}}/eventos/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "operaciones",
+                "envios",
+                "{{guia}}",
+                "eventos",
+                ""
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"estado\": \"ENTREGADO\",\n  \"recibido_por\": \"Carlos Pérez\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 201', () => pm.response.to.have.status(201));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Rastreo público (espera ~5 s)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/monitoreo/{{guia}}/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "monitoreo",
+                "{{guia}}",
+                ""
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Bitácora operativa completa",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-User-Role",
+                "value": "OPERADOR_SUCURSAL"
+              },
+              {
+                "key": "X-User-Id",
+                "value": "op-yuc-01"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/operaciones/envios/{{guia}}/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "operaciones",
+                "envios",
+                "{{guia}}",
+                ""
+              ]
+            },
+            "description": ""
+          }
+        }
+      ]
+    },
+    {
+      "name": "3 · Cancelación por el cliente",
+      "item": [
+        {
+          "name": "Crear envío a cancelar",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-User-Role",
+                "value": "CLIENTE"
+              },
+              {
+                "key": "X-User-Id",
+                "value": "cli-102"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/envios/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "envios",
+                ""
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"remitente\": {\n    \"nombre\": \"Ana Torres\",\n    \"email\": \"ana@example.com\",\n    \"telefono\": \"5512345678\"\n  },\n  \"origen\": {\n    \"calle\": \"Av. Insurgentes Sur\",\n    \"numero\": \"1602\",\n    \"colonia\": \"Crédito Constructor\",\n    \"ciudad\": \"Ciudad de México\",\n    \"estado\": \"CDMX\",\n    \"codigo_postal\": \"03940\"\n  },\n  \"destinatario\": {\n    \"nombre\": \"Carlos Pérez\",\n    \"telefono\": \"9991234567\"\n  },\n  \"destino\": {\n    \"calle\": \"Calle 60\",\n    \"numero\": \"491\",\n    \"colonia\": \"Centro\",\n    \"ciudad\": \"Mérida\",\n    \"estado\": \"YUC\",\n    \"codigo_postal\": \"97000\",\n    \"referencias\": \"Portón verde\"\n  },\n  \"paquete\": {\n    \"peso_kg\": 3.2,\n    \"largo_cm\": 30,\n    \"ancho_cm\": 20,\n    \"alto_cm\": 15,\n    \"descripcion_contenido\": \"Libros\",\n    \"valor_declarado\": 0\n  },\n  \"servicio\": \"ESTANDAR\",\n  \"modalidad\": \"ENTREGA_EN_SUCURSAL\",\n  \"pago\": {\n    \"numero_tarjeta\": \"4242424242424242\",\n    \"titular\": \"ANA TORRES\",\n    \"expiracion\": \"12/30\",\n    \"cvv\": \"123\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 201', () => pm.response.to.have.status(201));",
+                  "const datos = pm.response.json();",
+                  "if (datos.guia) { pm.collectionVariables.set('guia_cancelable', datos.guia); }"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Cancelar (reembolsa)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-User-Role",
+                "value": "CLIENTE"
+              },
+              {
+                "key": "X-User-Id",
+                "value": "cli-102"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/envios/{{guia_cancelable}}/cancelar/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "envios",
+                "{{guia_cancelable}}",
+                "cancelar",
+                ""
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Cancelar envío ya entregado (409)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-User-Role",
+                "value": "CLIENTE"
+              },
+              {
+                "key": "X-User-Id",
+                "value": "cli-102"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/envios/{{guia}}/cancelar/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "envios",
+                "{{guia}}",
+                "cancelar",
+                ""
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 409', () => pm.response.to.have.status(409));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "4 · Permisos",
+      "item": [
+        {
+          "name": "Sin encabezados (401)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/envios/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "envios",
+                ""
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 401', () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Cliente intenta operar (403)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-User-Role",
+                "value": "CLIENTE"
+              },
+              {
+                "key": "X-User-Id",
+                "value": "cli-102"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/operaciones/envios/{{guia}}/eventos/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "operaciones",
+                "envios",
+                "{{guia}}",
+                "eventos",
+                ""
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"estado\": \"RECOLECTADO\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 403', () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Operador de otra sucursal no ve el envío (404)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-User-Role",
+                "value": "OPERADOR_SUCURSAL"
+              },
+              {
+                "key": "X-User-Id",
+                "value": "op-jal-01"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/operaciones/envios/{{guia}}/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "operaciones",
+                "envios",
+                "{{guia}}",
+                ""
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 404', () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Otro cliente no ve el envío (404)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-User-Role",
+                "value": "CLIENTE"
+              },
+              {
+                "key": "X-User-Id",
+                "value": "cli-intruso"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/envios/{{guia}}/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "envios",
+                "{{guia}}",
+                ""
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 404', () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
