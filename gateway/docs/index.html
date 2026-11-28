@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Plataforma Logística · API</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/swagger-ui-dist@5.17.14/swagger-ui.css">
+  <style>
+    body { margin: 0; background: #fafafa; }
+    .aviso { font: 14px/1.5 system-ui, sans-serif; padding: 12px 20px; background: #fff8e1; border-bottom: 1px solid #f0d58a; }
+    .aviso code { background: #fff; padding: 1px 4px; border-radius: 3px; }
+  </style>
+</head>
+<body>
+  <div class="aviso">
+    Elige el servicio arriba a la derecha. Todas las peticiones pasan por el gateway.
+    Presiona <b>Authorize</b> y escribe el rol (<code>CLIENTE</code>, <code>OPERADOR_SUCURSAL</code>,
+    <code>REPARTIDOR</code>) y el ID (<code>cli-102</code>, <code>op-cmx-01</code>, <code>rep-cmx-01</code>…).
+  </div>
+  <div id="swagger-ui"></div>
+  <script src="https://cdn.jsdelivr.net/npm/swagger-ui-dist@5.17.14/swagger-ui-bundle.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/swagger-ui-dist@5.17.14/swagger-ui-standalone-preset.js"></script>
+  <script>
+    window.ui = SwaggerUIBundle({
+      urls: [
+        { name: "Registro de envíos", url: "/api/v1/envios/esquema/" },
+        { name: "Cobros", url: "/api/v1/cobros/esquema/" },
+        { name: "Gestión de detalles (operaciones)", url: "/api/v1/operaciones/esquema/" },
+        { name: "Monitoreo (rastreo)", url: "/api/v1/monitoreo/esquema/" },
+        { name: "Notificaciones", url: "/api/v1/notificaciones/esquema/" }
+      ],
+      dom_id: "#swagger-ui",
+      deepLinking: true,
+      persistAuthorization: true,
+      displayRequestDuration: true,
+      presets: [SwaggerUIBundle.presets.apis, SwaggerUIStandalonePreset],
+      layout: "StandaloneLayout"
+    });
+  </script>
+</body>
+</html>
