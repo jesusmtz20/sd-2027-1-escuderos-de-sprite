@@ -3,10 +3,10 @@
 Equipo: Escuderos de Sprite
 
 Integrantes:
-* Martínez Trejo Jesus - @jesusmtz20
-* Perez Nava Francisco Javier - @FranciscoNava1702
-* Santiago González Kevin - @KevinSantiag0
-* Victoria Domíngez Alejandro - @VicAlDo23
+Martínez Trejo Jesus - @jesusmtz20
+Perez Nava Francisco Javier - @FranciscoNava1702
+Santiago González Kevin - @KevinSantiag0
+Victoria Domíngez Alejandro - @VicAlDo23
 
 Fecha: 9 de octubre de 2026
 
