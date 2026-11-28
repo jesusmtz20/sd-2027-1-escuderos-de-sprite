@@ -1,7 +1,7 @@
 {
   "info": {
-    "name": "Plataforma Logística · Escuderos de Sprite",
-    "description": "Recorre las historias de usuario del PRD contra el monolito. Ejecuta las carpetas en orden. El rastreo se actualiza por eventos: espera ~5 s (worker del outbox) antes de consultar Monitoreo.",
+    "name": "Plataforma Logística · Escuderos de Sprite (v2 distribuida)",
+    "description": "Recorre las historias de usuario del PRD contra el monolito. Ejecuta las carpetas en orden. Todo entra por el API Gateway (Nginx) en el puerto 8000. El rastreo se actualiza por eventos: espera ~5 s (worker del outbox) antes de consultar Monitoreo.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -1229,7 +1229,300 @@
       ]
     },
     {
-      "name": "4 · Permisos",
+      "name": "4 · Sistema distribuido",
+      "item": [
+        {
+          "name": "Salud del gateway",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/salud/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "salud",
+                ""
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Salud de registro",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/salud/registro/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "salud",
+                "registro",
+                ""
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Base del servicio OK', () => pm.expect(pm.response.json().base).to.eql('ok'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Salud de cobros",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/salud/cobros/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "salud",
+                "cobros",
+                ""
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Base del servicio OK', () => pm.expect(pm.response.json().base).to.eql('ok'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Salud de gestion",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/salud/gestion/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "salud",
+                "gestion",
+                ""
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Base del servicio OK', () => pm.expect(pm.response.json().base).to.eql('ok'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Salud de monitoreo",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/salud/monitoreo/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "salud",
+                "monitoreo",
+                ""
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Base del servicio OK', () => pm.expect(pm.response.json().base).to.eql('ok'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Salud de notificaciones",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/salud/notificaciones/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "salud",
+                "notificaciones",
+                ""
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Base del servicio OK', () => pm.expect(pm.response.json().base).to.eql('ok'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Balanceo · ejecútala varias veces y mira X-Instancia",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/cobros/tarifas/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "cobros",
+                "tarifas",
+                ""
+              ]
+            },
+            "description": "Cobros tiene 2 réplicas. El encabezado X-Instancia cambia entre ejecuciones (round robin del gateway)."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "console.log('Atendió la réplica', pm.response.headers.get('X-Instancia'), 'en', pm.response.headers.get('X-Atendido-Por'));",
+                  "pm.test('Trae X-Request-Id para seguirla en los logs', () => pm.response.to.have.header('X-Request-Id'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Ruta interna no expuesta (404)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/interno/eventos/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "interno",
+                "eventos",
+                ""
+              ]
+            },
+            "description": "Las rutas /interno/ solo existen entre servicios; el gateway no las enruta."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 404', () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "5 · Permisos",
       "item": [
         {
           "name": "Sin encabezados (401)",

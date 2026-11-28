@@ -2,144 +2,176 @@
 
 **Equipo:** Escuderos de Sprite · Sistemas Distribuidos
 
-Monolito modular en Django + DRF que implementa el [PRD](docs/PRD.md). Tiene
-cinco módulos: Registro, Cobros, Gestión de detalles, Monitoreo y
-Notificaciones. Cada uno es dueño de su propia base de datos y solo se
-comunica con los demás por un contrato (`interfaz.py`), así que se puede
-separar en microservicios sin reescribir la lógica.
-
-El diseño completo está en [docs/arquitectura.md](docs/arquitectura.md).
-
-## Levantar el proyecto
-
-Requisitos: Docker y Docker Compose (v2.24 o superior).
-
-```bash
-docker compose up --build
-```
-
-Esto levanta cuatro contenedores:
-
-| Servicio | Qué hace |
+| Integrante | GitHub |
 | --- | --- |
-| `db` | PostgreSQL 18 con 6 bases: `logistica_core` + una por módulo |
-| `web` | Aplica migraciones en todas las bases y sirve la API en http://localhost:8000 |
-| `worker-outbox` | Entrega los eventos de Gestión a Monitoreo y Notificaciones cada 5 s |
-| `conciliador` | Termina envíos que quedaron a medias (cada 60 s) |
+| Martínez Trejo Jesús | @jesusmtz20 |
+| Pérez Nava Francisco Javier | @FranciscoNava1702 |
+| Santiago González Kevin | @KevinSantiag0 |
+| Victoria Domínguez Alejandro | @VicAlDo23 |
 
-Una vez arriba:
+Sistema distribuido para generar, pagar y rastrear envíos de paquetería en México
+([PRD](docs/PRD.md)). Son **cinco microservicios Django**, cada uno con **su propia
+base PostgreSQL**, detrás de un **API Gateway Nginx**:
 
-- **Swagger (para probar todo sin frontend):** http://localhost:8000/api/docs/
-- **Salud:** http://localhost:8000/salud/
-- **Admin de Django:** http://localhost:8000/admin/. Primero crea un usuario con `docker compose exec web python manage.py createsuperuser`.
-- **Colección de Postman:** importa [docs/postman_coleccion.json](docs/postman_coleccion.json) y ejecuta las carpetas en orden.
-
-En Swagger, presiona **Authorize** y llena `X-User-Role` y `X-User-Id`. Para
-crear envíos agrega también el encabezado `Idempotency-Key` con un UUID nuevo.
-
-## Pruebas
-
-```bash
-docker compose run --rm web pytest
+```
+                      Postman / Swagger / curl
+                               │  :8000
+                       ┌───────▼────────┐
+                       │    gateway     │  Nginx: enruta, balancea, timeouts,
+                       │    (Nginx)     │  cola limitada, oculta /interno/
+                       └─┬───┬───┬───┬──┘
+        ┌────────────────┘   │   │   └──────────────────┐
+        ▼                    ▼   ▼                      ▼
+   registro ×1         cobros ×2  gestion ×2      monitoreo ×2   notificaciones ×1
+   + conciliador                  + worker outbox
+        │                    │       │                  │              │
+   db-registro          db-cobros  db-gestion      db-monitoreo   db-notificaciones
 ```
 
-Sin Docker, con SQLite:
+El diseño completo, con diagramas, está en [docs/arquitectura.md](docs/arquitectura.md).
+El reporte final está en [docs/reporte-final.pdf](docs/reporte-final.pdf).
+
+## 1. Levantarlo
+
+Requisito: **Docker Desktop** (o Docker Engine con Compose v2.24+). Nada más.
 
 ```bash
-python -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
-DB_MOTOR=sqlite pytest
+docker compose up --build -d
 ```
 
-| Archivo | Qué cubre |
+La primera vez tarda un par de minutos (descarga imágenes y aplica migraciones).
+Está listo cuando todos los servicios aparecen `healthy`:
+
+```bash
+docker compose ps
+curl http://localhost:8000/salud/cobros/      # {"servicio": "cobros", "instancia": "...", "base": "ok"}
+```
+
+| Qué | Dónde |
 | --- | --- |
-| `tests/integracion/test_historia_generacion_pago.py` | Los 3 criterios de aceptación, idempotencia, fallas de Cobros y conciliación |
-| `tests/integracion/test_operaciones.py` | Flujos de recolección y entrega en sucursal, permisos por rol y sucursal, incidencias |
-| `tests/integracion/test_cancelacion.py` | Reglas de cancelación y reembolso |
-| `tests/integracion/test_rastreo_y_outbox.py` | Consistencia eventual, reintentos del outbox, duplicados, eventos desordenados |
-| `tests/integracion/test_identidad_y_api.py` | Encabezados de identidad, endpoints públicos, OpenAPI |
-| `tests/unitarias/` | Tarifas, zonas, guías, pasarela, reintentos y la **prueba de arquitectura** |
+| **Swagger de los 5 servicios** (para probar sin frontend) | http://localhost:8000/api/docs/ |
+| Salud del gateway / de cada servicio | http://localhost:8000/salud/ · `/salud/<servicio>/` |
+| Colección de Postman | Importa [docs/postman_coleccion.json](docs/postman_coleccion.json) y corre las carpetas en orden |
 
-## Identidad simulada
+Solo el gateway publica un puerto (8000). Los servicios y las bases no son
+alcanzables desde fuera.
+
+## 2. Probarlo
+
+```bash
+# Pruebas de cada servicio (con sus dependencias simuladas)
+docker compose run --rm registro pytest
+docker compose run --rm cobros pytest
+docker compose run --rm gestion pytest
+docker compose run --rm monitoreo pytest
+docker compose run --rm notificaciones pytest
+
+# Pruebas de punta a punta por el gateway + prueba de arquitectura
+docker compose --profile pruebas run --rm pruebas
+```
+
+O todo junto: `./scripts/probar_todo.sh`
+
+| Pruebas | Qué demuestran |
+| --- | --- |
+| `pruebas_e2e/test_historia_generacion_pago.py` | Los **3 criterios de aceptación** del PRD, cruzando 4 servicios por HTTP, e idempotencia |
+| `pruebas_e2e/test_flujo_operativo.py` | Recolección → entrega, consistencia eventual del rastreo, permisos y cancelación |
+| `pruebas_e2e/test_sistema_distribuido.py` | Balanceo entre réplicas, rutas internas ocultas, salud por servicio, trazabilidad |
+| `pruebas_e2e/test_arquitectura.py` | Ningún servicio importa código de otro; solo el gateway expone puertos; una base por servicio |
+| `servicios/*/pruebas/` | Lógica de cada servicio: saga con servicios caídos, máquina de estados, outbox, tarifas… |
+
+## 3. Demo de fallas en vivo
+
+Con el sistema arriba:
+
+```bash
+python3 scripts/demo_fallas.py                 # todos los escenarios, con pausas
+python3 scripts/demo_fallas.py replica gestion # solo algunos
+```
+
+| Escenario | Qué se apaga | Qué se ve |
+| --- | --- | --- |
+| `balanceo` | nada | El gateway alterna entre las 2 réplicas de Cobros |
+| `replica` | 1 réplica de Cobros | Todo sigue funcionando con la otra |
+| `monitoreo` | La base de Monitoreo | Los envíos se siguen creando; el rastreo se pone al día solo al volver |
+| `gestion` | Gestión completa | El envío se cancela y la preautorización se anula: criterio 3 con una falla real |
+| `notificaciones` | Notificaciones | El envío se confirma; el aviso con la guía llega cuando vuelve |
+| `gateway` | El proceso de Nginx | Docker lo reinicia en segundos |
+| `saturacion` | nada | 300 peticiones simultáneas: la cola limitada responde 429 al excedente |
+
+También se pueden simular fallas puntuales con el encabezado `X-Simular-Falla`
+(por ejemplo `gestion.registrar`); ver [arquitectura §6](docs/arquitectura.md#6-manejo-de-fallas).
+
+## 4. Usarlo
+
+La identidad se simula con dos encabezados (en producción los pondría el gateway
+tras validar la sesión):
 
 | Encabezado | Valores |
 | --- | --- |
 | `X-User-Role` | `CLIENTE`, `OPERADOR_SUCURSAL`, `REPARTIDOR` |
-| `X-User-Id` | Cliente: cualquier ID (`cli-102`). Personal: debe existir (ver abajo). |
+| `X-User-Id` | Cliente: cualquiera (`cli-102`). Personal: uno precargado (abajo) |
 
-Se precarga una sucursal por estado (`SUC-CMX-01`, `SUC-YUC-01`, …) y este personal de demostración:
+Hay una sucursal por estado (`SUC-CMX-01`, `SUC-YUC-01`, …) y este personal:
 
 | ID | Rol | Sucursal |
 | --- | --- | --- |
-| `op-cmx-01` | OPERADOR_SUCURSAL | Ciudad de México |
-| `rep-cmx-01`, `rep-cmx-02` | REPARTIDOR | Ciudad de México |
-| `op-yuc-01` / `rep-yuc-01` | Operador / Repartidor | Mérida |
-| `op-jal-01` / `rep-jal-01` | Operador / Repartidor | Guadalajara |
-| `op-nle-01` / `rep-nle-01` | Operador / Repartidor | Monterrey |
+| `op-cmx-01` · `rep-cmx-01` · `rep-cmx-02` | Operador · Repartidores | Ciudad de México |
+| `op-yuc-01` · `rep-yuc-01` | Operador · Repartidor | Mérida |
+| `op-jal-01` · `rep-jal-01` | Operador · Repartidor | Guadalajara |
+| `op-nle-01` · `rep-nle-01` | Operador · Repartidor | Monterrey |
 
-## Endpoints
+**Endpoints públicos** (todos por `http://localhost:8000`):
 
-| Método y ruta | Quién | Para qué |
+| Método y ruta | Servicio | Quién |
 | --- | --- | --- |
-| `POST /api/v1/cobros/cotizaciones/` | público | Cotizar antes de enviar |
-| `GET /api/v1/cobros/tarifas/` | público | Tarifas y recargos vigentes |
-| `POST /api/v1/envios/` | CLIENTE | Registrar y pagar (requiere `Idempotency-Key`) |
-| `GET /api/v1/envios/` · `GET /api/v1/envios/{guía o id}/` | CLIENTE | Mis envíos |
-| `POST /api/v1/envios/{guía}/cancelar/` | CLIENTE | Cancelar y reembolsar |
-| `GET /api/v1/monitoreo/{guía}/` | público | Rastreo |
-| `GET /api/v1/operaciones/envios/` · `.../{guía}/` | OPERADOR, REPARTIDOR | Envíos de mi sucursal o asignados a mí |
-| `POST /api/v1/operaciones/envios/{guía}/eventos/` | OPERADOR, REPARTIDOR | Registrar un avance: `{"estado": "...", ...}` |
-| `GET /api/v1/operaciones/repartidores/` | OPERADOR | Repartidores de mi sucursal |
-| `GET /api/v1/operaciones/sucursales/` | público | Sucursales activas |
-| `GET /api/v1/cobros/transacciones/` | CLIENTE, OPERADOR | Transacciones (el cliente ve las suyas) |
-| `GET /api/v1/notificaciones/` | CLIENTE, OPERADOR | Avisos enviados |
+| `POST /api/v1/cobros/cotizaciones/` · `GET /api/v1/cobros/tarifas/` | Cobros | público |
+| `POST /api/v1/envios/` (requiere `Idempotency-Key`) | Registro | CLIENTE |
+| `GET /api/v1/envios/` · `GET /api/v1/envios/{guía o id}/` · `POST …/cancelar/` | Registro | CLIENTE |
+| `GET /api/v1/monitoreo/{guía}/` | Monitoreo | público |
+| `GET /api/v1/operaciones/envios/` · `…/{guía}/` · `POST …/{guía}/eventos/` | Gestión | OPERADOR, REPARTIDOR |
+| `GET /api/v1/operaciones/repartidores/` · `GET /api/v1/operaciones/sucursales/` | Gestión | OPERADOR · público |
+| `GET /api/v1/cobros/transacciones/` | Cobros | CLIENTE, OPERADOR |
+| `GET /api/v1/notificaciones/` | Notificaciones | CLIENTE, OPERADOR |
 
-## Datos de prueba
+**Datos de prueba:**
+- Tarjetas: `4242424242424242` aprueba · `4000000000000002` declina · `4000000000009995` sin fondos · `4000000000000069` vencida · `4000000000000119` la pasarela no responde.
+- Guía: `MX-<origen>-<destino>-<año>-<8 caracteres>`, p. ej. `MX-CMX-YUC-2026-7K3QF9XA`.
+- Tarifa estilo DHL/FedEx: peso facturable = mayor entre real y volumétrico (L×A×H/5000); 4 zonas; recargos de combustible, recolección y seguro; IVA.
 
-- **Tarjetas:**
-  - `4242424242424242` aprueba
-  - `4000000000000002` declina
-  - `4000000000009995` sin fondos
-  - `4000000000000069` vencida
-  - `4000000000000119` la pasarela no responde
-- **Guía:** `MX-<origen>-<destino>-<año>-<8 caracteres>`, con códigos ISO de estado. Por ejemplo, `MX-CMX-YUC-2026-7K3QF9XA`. En la entrada se aceptan alias como `CDMX` o nombres como `Yucatán`.
-- **Tarifa (estilo DHL/FedEx):**
-  - El peso facturable es el mayor entre el real y el volumétrico (L×A×H/5000), redondeado al medio kilo.
-  - Hay 4 zonas: mismo estado, misma región, región colindante, resto del país.
-  - Recargos: combustible 15 %, recolección $65 y seguro opcional de 1.5 % (mínimo $30).
-  - Al final se suma el IVA.
-- **Simular fallas:** encabezado `X-Simular-Falla` (ver [arquitectura §6](docs/arquitectura.md#6-demostrar-fallas-x-simular-falla)).
-
-## Estructura
+## 5. Estructura
 
 ```
 plataforma-logistica/
-├── config/                 settings (una base por módulo), router de bases, urls
-├── apps/
-│   ├── common/             identidad por encabezados, permisos, errores, reintentos, geografía, fallas simuladas
-│   ├── registro/           envío + datos personales; orquesta la saga (services.py)
-│   ├── cobros/             tarifas, pasarela simulada, transacciones
-│   ├── gestion_detalles/   sucursales, empleados, máquina de estados, bitácora, outbox
-│   ├── monitoreo/          rastreo público (vista de lectura)
-│   └── notificaciones/     contactos, plantillas e historial de avisos
-├── tests/                  unitarias/ e integracion/
-├── docs/                   PRD, arquitectura, colección de Postman
-├── docker/postgres/        script que crea las bases por módulo
-├── Dockerfile
-└── docker-compose.yml
+├── gateway/                 nginx.conf (API Gateway) y Swagger unificado
+├── comun/logistica_comun/   librería compartida: cliente HTTP con timeouts, errores,
+│                            identidad, fallas simuladas, settings base
+├── servicios/
+│   ├── registro/            envíos + datos personales; orquesta la saga; conciliador
+│   ├── cobros/              tarifas, pasarela simulada, transacciones
+│   ├── gestion/             sucursales, personal, máquina de estados, outbox
+│   ├── monitoreo/           rastreo público (vista de lectura por eventos)
+│   └── notificaciones/      contactos, plantillas e historial de avisos
+├── pruebas_e2e/             pruebas de punta a punta y de arquitectura
+├── scripts/                 demo de fallas y script de pruebas
+├── docker/                  Dockerfile de los servicios
+├── docs/                    PRD, arquitectura, reporte final, Postman
+└── docker-compose.yml       5 servicios, réplicas, 5 PostgreSQL, gateway, workers
 ```
 
-Cada módulo de dominio sigue la misma forma: `models.py`, `services.py`
-(lógica), `interfaz.py` (contrato público), `clientes.py` (llamadas a otros
-módulos), `serializers.py`, `views.py`, `urls.py` y `admin.py`.
+Cada servicio tiene la misma forma: `models.py`, `services.py` (lógica),
+`views.py` + `urls.py` (API pública), `views_internas.py` + `urls_internas.py`
+(API para otros servicios) y `clientes.py` (único lugar desde donde llama a otros
+servicios).
 
-## Comandos útiles
+## 6. Comandos útiles
 
 ```bash
-docker compose exec web python manage.py migrar_todo        # migraciones en las 6 bases
-docker compose exec web python manage.py procesar_outbox     # entrega eventos una vez
-docker compose exec web python manage.py conciliar_envios    # concilia una vez
-docker compose exec web python manage.py makemigrations --check --dry-run
-docker compose logs -f worker-outbox                         # ver los avisos "enviados"
-docker compose down -v                                       # borra todo, incluidas las bases
+docker compose logs -f gestion-outbox                   # ver los eventos que se entregan
+docker compose logs | grep <X-Request-Id>               # seguir una petición por todos los servicios
+docker compose exec gestion python manage.py estado_outbox
+docker compose exec db-cobros psql -U logistica cobros  # entrar a la base de un servicio
+docker compose up -d --scale cobros=3                   # agregar réplicas en caliente
+docker compose down                                     # apagar (conserva los datos)
+docker compose down -v                                  # apagar y borrar las 5 bases
 ```

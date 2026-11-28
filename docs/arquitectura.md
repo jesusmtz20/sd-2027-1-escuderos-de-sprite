@@ -1,89 +1,113 @@
-# Arquitectura del monolito modular
+# Arquitectura
 
-Este documento explica cómo el monolito implementa el PRD y qué cambia al
-separarlo en microservicios.
-
-## 1. Módulos y dueños de datos
-
-Cada módulo tiene **su propia base de datos** (un router de Django la elige
-según el módulo). No hay `ForeignKey` entre módulos: se referencian por guía o
-UUID. La prueba `tests/unitarias/test_arquitectura.py` falla si alguien rompe
-estas reglas.
-
-| Módulo | Base | Es dueño de | Contrato público |
-| --- | --- | --- | --- |
-| `registro` | `logistica_registro` | Envío y datos personales de remitente/destinatario. Orquesta la saga. | `obtener_datos_logisticos` |
-| `cobros` | `logistica_cobros` | Tarifas, recargos y transacciones (consistencia fuerte). | `cotizar`, `preautorizar`, `capturar`, `anular`, `reembolsar` |
-| `gestion_detalles` | `logistica_gestion_detalles` | Sucursales, empleados y roles, estado operativo (fuente de verdad), bitácora y outbox. | `registrar_envio`, `cancelar_por_cliente`, `cancelar_por_sistema` |
-| `monitoreo` | `logistica_monitoreo` | Vista pública del rastreo (consistencia eventual). | `aplicar_evento` |
-| `notificaciones` | `logistica_notificaciones` | Medios de contacto, asociación evento → aviso e historial. | `notificar_resultado_envio`, `procesar_evento_operativo` |
-| `common` | — | Utilidades sin dueño de negocio: identidad, permisos, errores, reintentos, geografía. | — |
-
-### Cómo se comunican
-
-```
-apps/<modulo>/
-├── interfaz.py   ← lo ÚNICO que otros módulos pueden usar (recibe y devuelve dict/str)
-├── clientes.py   ← lo ÚNICO que importa la interfaz de otros módulos (el "puerto")
-├── services.py   ← lógica de negocio; solo toca modelos propios
-└── models.py     ← tablas propias
-```
-
-En el monolito, `clientes.py` llama a la `interfaz` del otro módulo en el
-mismo proceso. En la fase distribuida, `clientes.py` hará peticiones HTTP con
-timeout (o publicará en una cola) y traducirá errores de red a
-`ServicioNoDisponible`. **Nada más cambia**: la saga, los reintentos y las
-compensaciones ya están escritos contra esa interfaz.
+## 1. Componentes y dueños de datos
 
 ```mermaid
-flowchart LR
-    R[Registro] -->|preautorizar / capturar / anular / reembolsar| C[Cobros]
-    R -->|registrar / cancelar| G[Gestión de detalles]
-    R -->|resultado del envío| N[Notificaciones]
-    G -.->|outbox: eventos| M[Monitoreo]
-    G -.->|outbox: eventos| N
-    G -->|datos de contacto para el repartidor| R
+flowchart TB
+    U[Cliente / Operador / Repartidor<br/>Postman · Swagger] -->|HTTP :8000| GW
+
+    subgraph GW[API Gateway · Nginx]
+      direction LR
+      R1[enrutar por prefijo] --- R2[balancear réplicas] --- R3[timeouts y cola limitada]
+    end
+
+    GW -->|/api/v1/envios| REG[Registro ×1]
+    GW -->|/api/v1/cobros| COB[Cobros ×2]
+    GW -->|/api/v1/operaciones| GES[Gestión de detalles ×2]
+    GW -->|/api/v1/monitoreo| MON[Monitoreo ×2]
+    GW -->|/api/v1/notificaciones| NOT[Notificaciones ×1]
+
+    REG -- "HTTP /interno/ (saga)" --> COB
+    REG -- "HTTP /interno/" --> GES
+    REG -- "HTTP /interno/" --> NOT
+    GES -- "HTTP /interno/ (datos del domicilio)" --> REG
+    OUT[[worker outbox]] -. "eventos HTTP" .-> MON
+    OUT -. "eventos HTTP" .-> NOT
+    CON[[conciliador]] --- REG
+
+    REG --- DR[(db-registro)]
+    COB --- DC[(db-cobros)]
+    GES --- DG[(db-gestion)]
+    OUT --- DG
+    MON --- DM[(db-monitoreo)]
+    NOT --- DN[(db-notificaciones)]
 ```
 
-## 2. Saga de creación del envío (orquestada por Registro)
+| Servicio | Réplicas | Base | Es dueño de |
+| --- | --- | --- | --- |
+| **Registro** | 1 + conciliador | `db-registro` | El envío y los datos personales de remitente y destinatario. Orquesta la saga. |
+| **Cobros** | 2 | `db-cobros` | Tarifas, recargos y transacciones. Consistencia fuerte. |
+| **Gestión de detalles** | 2 + worker outbox | `db-gestion` | Sucursales, empleados y roles; estado operativo del paquete (fuente de verdad); bitácora; outbox. |
+| **Monitoreo** | 2 | `db-monitoreo` | Vista pública del rastreo, construida por eventos (consistencia eventual). |
+| **Notificaciones** | 1 | `db-notificaciones` | Medios de contacto, asociación evento → aviso, historial de avisos. |
+| **Gateway** | 1 (se reinicia solo) | — | Nada: solo enruta. |
+
+Reglas que verifica `pruebas_e2e/test_arquitectura.py`:
+- Ningún servicio importa código de otro. Solo comparten la librería `comun/`, que no conoce a ningún servicio.
+- Toda llamada a otro servicio sale de `clientes.py`.
+- Solo el gateway publica un puerto; cada servicio apunta a su propia base.
+
+## 2. Cómo se comunican
+
+**Peticiones de usuarios.** Entran por el gateway, que:
+- enruta por prefijo de URL;
+- elige réplica por round robin y salta las que no responden (`proxy_next_upstream`, solo en GET);
+- agrega un `X-Request-Id` que todos los servicios escriben en sus logs y reenvían;
+- borra cualquier `X-Token-Interno` que mande el cliente;
+- no enruta `/interno/`.
+
+**Entre servicios.** HTTP síncrono a `http://<servicio>:8000/interno/...` con `logistica_comun/http.py`:
+- **Descubrimiento:** el DNS de Docker resuelve `cobros` a las réplicas vivas.
+- **Timeouts:** 1 s para conectar y 3 s para leer. Nunca se espera indefinidamente.
+- **Errores:** red caída, timeout o 5xx se convierten en `ServicioNoDisponible`, que se reintenta. Un 4xx se convierte en el **mismo error** que lanzó el otro servicio (un 409 de Gestión llega a Registro como `TransicionNoPermitida`), y no se reintenta.
+- **Autenticación:** secreto compartido en `X-Token-Interno`.
+
+**Eventos.** Gestión no llama a Monitoreo ni a Notificaciones mientras atiende una petición. Guarda el evento en su outbox y un worker lo entrega después (ver §5).
+
+## 3. Saga de creación del envío (orquestada por Registro)
 
 ```mermaid
 sequenceDiagram
-    participant Cli as Cliente
+    autonumber
+    participant C as Cliente
+    participant GW as Gateway
     participant R as Registro
-    participant C as Cobros
+    participant CO as Cobros
     participant G as Gestión
     participant N as Notificaciones
-    Cli->>R: POST /envios (Idempotency-Key)
-    R->>C: cotizar
+    C->>GW: POST /api/v1/envios (Idempotency-Key)
+    GW->>R: (X-Request-Id)
+    R->>CO: POST /interno/cotizaciones
     R->>R: Envío PENDIENTE_PAGO
-    R->>C: preautorizar (clave preauth-<id>)
-    alt rechazado
+    R->>CO: POST /interno/transacciones/preautorizar (clave preauth-<id>)
+    alt rechazada
         R->>R: CANCELADO (PAGO_RECHAZADO), sin guía
-        R->>N: aviso con el motivo
-    else aprobado
-        R->>R: genera guía MX-CMX-YUC-2026-XXXXXXXX
-        R->>G: registrar_envio (hasta 3 intentos)
-        alt Gestión falla
-            R->>G: cancelar_por_sistema (por si alcanzó a guardar)
-            R->>C: reembolsar → ANULADA (no hubo cargo)
-            R->>R: CANCELADO (FALLA_SERVICIO)
-            R->>N: aviso
+        R->>N: POST /interno/resultados (motivo)
+        R-->>C: 402
+    else aprobada
+        R->>R: guía MX-CMX-YUC-2026-XXXXXXXX
+        R->>G: POST /interno/envios (hasta 3 intentos)
+        alt Gestión no responde
+            R->>G: cancelar-por-sistema (por si alcanzó a guardar)
+            R->>CO: reembolsar → ANULADA
+            R->>N: aviso de falla
+            R-->>C: 503 (sin cargo)
         else Gestión OK
-            R->>C: capturar (hasta 3 intentos)
+            R->>CO: capturar (hasta 3 intentos)
             R->>R: CONFIRMADO
             R->>N: aviso con la guía
+            R-->>C: 201
         end
     end
 ```
 
-Garantías:
+**Garantías:**
+- **Nunca se cobra dos veces.** La creación es idempotente por `(cliente, Idempotency-Key)`. Cada operación de Cobros también es idempotente: preautorizar por su clave; capturar, anular y reembolsar por el estado de la transacción. Nginx nunca reintenta un POST.
+- **No hay cargos huérfanos.** Si una compensación falla, el envío queda con `requiere_conciliacion` y el `registro-conciliador` la termina en cuanto el servicio vuelve.
+- **El aviso siempre llega.** Si Notificaciones está caído, el aviso se guarda en `AvisoPendiente` y el conciliador lo reenvía.
+- **No hay 2PC.** Cada paso es una transacción local en la base de su servicio.
 
-- **Sin cargos dobles.** La creación es idempotente por `(cliente, Idempotency-Key)`. Cada paso hacia Cobros es idempotente por clave o por estado, y la captura no ocurre dos veces.
-- **Sin cargos huérfanos.** Si una compensación falla, el envío queda con `requiere_conciliacion=True`. El servicio `conciliador` la termina después.
-- **Sin esperas infinitas.** Los reintentos usan retroceso exponencial. PostgreSQL corta consultas con `statement_timeout` y bloqueos con `lock_timeout`.
-
-## 3. Máquina de estados del paquete (Gestión de detalles)
+## 4. Máquina de estados del paquete (Gestión de detalles)
 
 ```mermaid
 stateDiagram-v2
@@ -95,13 +119,13 @@ stateDiagram-v2
     RECIBIDO_EN_SUCURSAL --> EN_TRANSITO: operador origen
     EN_TRANSITO --> EN_SUCURSAL_DESTINO: operador destino
     EN_SUCURSAL_DESTINO --> EN_REPARTO: operador destino asigna repartidor
-    RECIBIDO_EN_SUCURSAL --> EN_REPARTO: misma sucursal origen/destino
+    RECIBIDO_EN_SUCURSAL --> EN_REPARTO: misma sucursal
     EN_REPARTO --> ENTREGADO: repartidor asignado
     RECOLECCION_ASIGNADA --> INCIDENCIA
     EN_TRANSITO --> INCIDENCIA
     EN_REPARTO --> INCIDENCIA
-    INCIDENCIA --> CONFIRMADO: se reprograma la recolección
-    INCIDENCIA --> EN_TRANSITO: continúa el viaje
+    INCIDENCIA --> CONFIRMADO: reprogramar recolección
+    INCIDENCIA --> EN_TRANSITO: continuar viaje
     INCIDENCIA --> EN_SUCURSAL_DESTINO: reintento de entrega
     CONFIRMADO --> CANCELADO: cliente
     RECOLECCION_ASIGNADA --> CANCELADO: cliente
@@ -109,69 +133,75 @@ stateDiagram-v2
     CANCELADO --> [*]
 ```
 
-**Regla de cancelación:**
+El cliente puede cancelar mientras el paquete no esté en manos de la empresa:
+- con recolección a domicilio, hasta `RECOLECCION_ASIGNADA`;
+- si lo lleva a sucursal, solo en `CONFIRMADO`.
 
-- *Recolección a domicilio:* el cliente cancela hasta `RECOLECCION_ASIGNADA`. Desde `RECOLECTADO` el paquete ya está en manos de un repartidor.
-- *Entrega en sucursal:* el cliente cancela solo en `CONFIRMADO`, antes de que la sucursal lo reciba.
+## 5. Consistencia eventual: el outbox
 
-## 4. Roles y permisos
+```mermaid
+flowchart LR
+    A[Operador registra avance] --> T{{"Una transacción en db-gestion"}}
+    T --> E1[EnvioOperativo.estado]
+    T --> E2[EventoEnvio · bitácora]
+    T --> E3[MensajeOutbox · pendiente]
+    W[[worker outbox<br/>cada 3 s]] -->|lee pendientes| E3
+    W -->|POST /interno/eventos| M[Monitoreo]
+    W -->|POST /interno/eventos| N[Notificaciones]
+    M -.->|descarta repetidos por evento_id| M
+```
 
-La identidad llega en `X-User-Role` y `X-User-Id`. En producción los pondrá el
-API Gateway tras validar la sesión, y eliminará los que mande el cliente.
+- El cambio de estado y su evento se guardan **juntos**. No puede existir un cambio sin evento ni un evento sin cambio.
+- Cada destino se registra por separado en `entregado_a`, así que Notificaciones caído no frena a Monitoreo.
+- Los reintentos esperan cada vez más: 5, 10, 20, 40 y 60 s como máximo. Un servicio caído no se bombardea y al volver se pone al día solo.
+- La entrega es "al menos una vez". Monitoreo y Notificaciones descartan duplicados por `evento_id`; si un evento llega fuera de orden, Monitoreo no retrocede el estado.
+- `select_for_update(skip_locked=True)` permite correr varios workers en paralelo.
 
-Hay dos niveles de control:
+## 6. Manejo de fallas
 
-1. **Por rol (vista).** Las clases de `apps/common/permisos.py` responden 403 si el rol no corresponde.
-2. **Por objeto (servicio).** Gestión verifica que `X-User-Id` sea un empleado activo con ese rol. Después comprueba que esté involucrado en el envío: sucursal de origen o destino, o repartidor asignado. Si no lo está, responde 404 para no revelar envíos ajenos.
+| Si falla… | Qué pasa | Cómo se demuestra |
+| --- | --- | --- |
+| **Una réplica** (Cobros, Gestión o Monitoreo) | El DNS de Docker la retira y el gateway deja de mandarle tráfico (`max_fails=1 fail_timeout=5s`). Las llamadas internas que la tocaron se reintentan y caen en la otra. | `demo_fallas.py replica` |
+| **Gestión completa** | La saga reintenta 3 veces, compensa (anula la preautorización) y responde 503 sin cargo. El conciliador termina la compensación en Gestión cuando vuelve. | `demo_fallas.py gestion` |
+| **Cobros completo** | No se puede cotizar: 503 sin crear nada. | `docker compose stop cobros` |
+| **La base de Monitoreo** | Los envíos se siguen creando y operando; el rastreo responde 503; los eventos esperan en el outbox y se entregan al volver. | `demo_fallas.py monitoreo` |
+| **Notificaciones** | El envío se confirma igual. El aviso queda en `AvisoPendiente` y los eventos en el outbox; ambos se entregan al volver. | `demo_fallas.py notificaciones` |
+| **Registro** (para Gestión) | El detalle operativo sigue funcionando, sin los datos de contacto (`"disponible": false`). | prueba `test_si_registro_esta_caido…` |
+| **El gateway** | `restart: unless-stopped`: Docker lo levanta en segundos. | `demo_fallas.py gateway` |
+| **Exceso de tráfico** | Cola de 60 peticiones por IP a 30/s; el resto recibe 429 en vez de saturar los servicios. | `demo_fallas.py saturacion` |
+| **Un servicio lento** | Timeout de 3 s en llamadas internas y de 15 a 60 s en el gateway; `statement_timeout` de 5 s en PostgreSQL. | — |
+| **Arranque simultáneo de réplicas** | `migrar_seguro` toma un `pg_advisory_lock`: solo una réplica migra la base. | `docker compose up` |
+
+**Fallas simuladas** con el encabezado `X-Simular-Falla`. El encabezado viaja de servicio en servicio y cada uno revisa los puntos que le tocan:
+
+| Punto | Efecto |
+| --- | --- |
+| `gestion.registrar` | Criterio 3: Gestión no guarda, así que se anula la preautorización |
+| `cobros.preautorizar` · `cobros.capturar` · `cobros.anular` · `cobros.reembolsar` | Falla esa operación de Cobros |
+| `gestion.cancelar` | Gestión no responde al cancelar |
+| `monitoreo` · `notificaciones` | Ese servicio rechaza eventos o avisos |
+
+## 7. Roles y permisos
+
+Hay dos niveles:
+1. **Por rol, en la vista.** Responde 401 sin identidad y 403 si el rol no corresponde.
+2. **Por objeto, en el servicio.** Gestión verifica que el empleado exista y esté activo con ese rol, y que esté involucrado en el envío: operador de origen o de destino, o repartidor asignado. Si no lo está, responde **404**, para no revelar que el envío existe.
 
 | Acción | CLIENTE | OPERADOR_SUCURSAL | REPARTIDOR |
 | --- | --- | --- | --- |
 | Cotizar, rastrear, ver sucursales | ✔ (público) | ✔ | ✔ |
-| Crear y pagar envío | ✔ | — | — |
-| Ver / cancelar sus envíos | ✔ (solo propios) | — | — |
+| Crear, ver y cancelar sus envíos | ✔ (solo propios) | — | — |
 | Ver envíos operativos | — | los de su sucursal | los asignados a él |
-| Asignar recolección / reparto | — | ✔ (su sucursal) | — |
-| Recibir / despachar en sucursal | — | ✔ (su sucursal) | — |
-| Recolectar / entregar | — | — | ✔ (si está asignado) |
-| Reportar incidencia | — | ✔ | ✔ (si está asignado) |
+| Asignar recolección o reparto; recibir y despachar | — | ✔ (su sucursal) | — |
+| Recolectar y entregar | — | — | ✔ (si está asignado) |
 | Ver domicilio y teléfono | — | ✔ | solo el de su etapa |
 
-## 5. Consistencia eventual del rastreo (outbox)
+## 8. Lo que no se hizo (y cómo se haría)
 
-Cada cambio de estado en Gestión guarda, **en la misma transacción**, el
-envío, el evento de bitácora y un `MensajeOutbox`. El servicio `worker-outbox`
-(comando `procesar_outbox --continuo`) entrega los pendientes cada 5 s a
-Monitoreo y Notificaciones:
-
-- Si alguno está caído, el mensaje se reintenta en la siguiente vuelta. Los eventos no se pierden.
-- La entrega es "al menos una vez". Los consumidores descartan duplicados por `evento_id`.
-- Si un evento llega tarde, Monitoreo lo agrega al historial sin retroceder el estado actual.
-- `select_for_update(skip_locked=True)` permite correr varios workers en paralelo.
-
-## 6. Demostrar fallas (`X-Simular-Falla`)
-
-Con `PERMITIR_INYECCION_FALLAS=true` se puede mandar el encabezado con uno o
-varios puntos separados por coma:
-
-| Punto | Efecto |
+| Pendiente | Cómo se haría |
 | --- | --- |
-| `gestion.registrar` | Criterio 3: Gestión no guarda → se anula la preautorización |
-| `cobros.preautorizar` | Cobros no responde → CANCELADO sin cargo |
-| `cobros.capturar` | Falla la captura → compensación completa |
-| `cobros.reembolsar` | La compensación falla → queda para conciliación |
-| `gestion.cancelar` | Gestión no responde al cancelar |
-| `notificaciones` | El aviso falla, pero el envío NO se revierte |
-
-Tarjetas de prueba: `4242424242424242` aprueba, `4000000000000002` declina,
-`4000000000009995` sin fondos, `4000000000000069` vencida, `4000000000000119`
-la pasarela no responde.
-
-## 7. Del monolito a microservicios
-
-| Hoy (monolito) | Fase distribuida |
-| --- | --- |
-| `clientes.py` llama a `interfaz.py` en proceso | `clientes.py` hace HTTP con timeout vía Service Discovery |
-| 5 bases en un servidor PostgreSQL | Cada servicio con su servidor; fragmentación por `region` (ya existe el campo) |
-| Encabezados de identidad confiados | El API Gateway valida la sesión e inyecta los encabezados |
-| Outbox leído por un comando | Outbox publicado a una cola (RabbitMQ/Kafka) |
-| Un contenedor `web` | Un contenedor por servicio detrás de Nginx, con réplicas |
+| Fragmentación geográfica de las bases (PRD §9) | El campo `region` ya existe en Registro y Gestión. Se enrutaría a una base por región con un router de Django o con particiones de PostgreSQL. |
+| Autenticación real | El gateway validaría un JWT (`auth_request` de Nginx) e inyectaría `X-User-*`. |
+| Varias instancias del gateway | Dos Nginx detrás de un balanceador del proveedor de nube, o con keepalived y una IP virtual. |
+| Cola de mensajes | El worker del outbox publicaría en RabbitMQ o Kafka en lugar de hacer POST directos. |
+| Réplica de lectura de las bases | Replicación de streaming de PostgreSQL; Monitoreo leería de la réplica. |
