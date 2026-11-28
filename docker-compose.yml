@@ -1,74 +1,197 @@
 name: plataforma-logistica
 
-# Configuración común de los procesos de la aplicación
-x-app: &app
-  build: .
-  env_file:
-    - path: .env
-      required: false
-  environment:
-    DB_MOTOR: postgres
-    POSTGRES_HOST: db
-    POSTGRES_PORT: "5432"
-    POSTGRES_USER: ${POSTGRES_USER:-logistica}
-    POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-logistica}
-    DJANGO_DEBUG: ${DJANGO_DEBUG:-true}
-  volumes:
-    - .:/app
-  depends_on:
-    db:
-      condition: service_healthy
+# ---------------------------------------------------------------------------
+# Plantillas reutilizables
+# ---------------------------------------------------------------------------
+x-entorno: &entorno
+  POSTGRES_USER: ${POSTGRES_USER:-logistica}
+  POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-logistica}
+  POSTGRES_PORT: "5432"
+  TOKEN_INTERNO: ${TOKEN_INTERNO:-token-interno-solo-desarrollo}
+  DJANGO_DEBUG: ${DJANGO_DEBUG:-true}
+  PERMITIR_INYECCION_FALLAS: ${PERMITIR_INYECCION_FALLAS:-true}
+  TIMEOUT_CONEXION_S: "1"
+  TIMEOUT_LECTURA_S: "3"
+  WEB_CONCURRENCY: "2"
+  GUNICORN_RECARGA: "1"   # recarga al editar el código montado (solo desarrollo)
+
+x-servicio: &servicio
+  restart: unless-stopped
+  healthcheck:
+    test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/salud/', timeout=3)"]
+    interval: 5s
+    timeout: 4s
+    retries: 30
+    start_period: 10s
+
+x-base-de-datos: &base-de-datos
+  image: postgres:18
+  restart: unless-stopped
+  healthcheck:
+    test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+    interval: 3s
+    timeout: 3s
+    retries: 20
 
 services:
-  # Un solo servidor PostgreSQL con una base por módulo (+ "core" para Django)
-  db:
-    image: postgres:18
-    environment:
-      POSTGRES_USER: ${POSTGRES_USER:-logistica}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-logistica}
-      POSTGRES_DB: logistica_core
+  # =========================================================================
+  # Puerta de entrada: única que publica un puerto hacia fuera (8000)
+  # =========================================================================
+  gateway:
+    image: nginx:1.29-alpine
+    restart: unless-stopped
+    ports:
+      - "8000:80"
     volumes:
-      - datos_postgres:/var/lib/postgresql
-      - ./docker/postgres/crear_bases.sql:/docker-entrypoint-initdb.d/01_crear_bases.sql:ro
-    ports:
-      - "5432:5432"
+      - ./gateway/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./gateway/docs:/usr/share/nginx/docs:ro
+    depends_on:
+      registro: { condition: service_healthy }
+      cobros: { condition: service_healthy }
+      gestion: { condition: service_healthy }
+      monitoreo: { condition: service_healthy }
+      notificaciones: { condition: service_healthy }
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d logistica_core"]
-      interval: 3s
-      timeout: 3s
-      retries: 20
-
-  # API HTTP: aplica migraciones en todas las bases y levanta gunicorn
-  web:
-    <<: *app
-    command: >
-      sh -c "python manage.py migrar_todo &&
-             gunicorn config.wsgi:application --bind 0.0.0.0:8000 --workers 3 --timeout 30
-             --reload --access-logfile -"
-    ports:
-      - "8000:8000"
-    healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/salud/', timeout=3)"]
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1/salud/"]
       interval: 5s
-      timeout: 5s
-      retries: 30
-      start_period: 10s
+      timeout: 3s
+      retries: 10
 
-  # Entrega los eventos de Gestión de detalles a Monitoreo y Notificaciones
-  worker-outbox:
-    <<: *app
-    command: python manage.py procesar_outbox --continuo
-    depends_on:
-      web:
-        condition: service_healthy
+  # =========================================================================
+  # Registro: dueño de los envíos y datos personales; orquesta la saga
+  # =========================================================================
+  registro:
+    <<: *servicio
+    build: { context: ., dockerfile: docker/servicio.Dockerfile, args: { SERVICIO: registro } }
+    environment:
+      <<: *entorno
+      POSTGRES_HOST: db-registro
+      POSTGRES_DB: registro
+      GUNICORN_TIMEOUT: "90"   # la saga puede reintentar varias llamadas
+    volumes: ["./servicios/registro:/app", "./comun:/comun"]
+    depends_on: { db-registro: { condition: service_healthy } }
 
-  # Termina envíos que quedaron a medias (compensaciones pendientes)
-  conciliador:
-    <<: *app
-    command: python manage.py conciliar_envios --continuo --intervalo 60
-    depends_on:
-      web:
-        condition: service_healthy
+  registro-conciliador:
+    build: { context: ., dockerfile: docker/servicio.Dockerfile, args: { SERVICIO: registro } }
+    restart: unless-stopped
+    command: python manage.py conciliar_envios --continuo --intervalo 15
+    environment:
+      <<: *entorno
+      POSTGRES_HOST: db-registro
+      POSTGRES_DB: registro
+    volumes: ["./servicios/registro:/app", "./comun:/comun"]
+    depends_on: { registro: { condition: service_healthy } }
+
+  db-registro:
+    <<: *base-de-datos
+    environment: { POSTGRES_USER: "${POSTGRES_USER:-logistica}", POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:-logistica}", POSTGRES_DB: registro }
+    volumes: ["datos_registro:/var/lib/postgresql"]
+
+  # =========================================================================
+  # Cobros: consistencia fuerte; 2 réplicas detrás del gateway
+  # =========================================================================
+  cobros:
+    <<: *servicio
+    build: { context: ., dockerfile: docker/servicio.Dockerfile, args: { SERVICIO: cobros } }
+    environment:
+      <<: *entorno
+      POSTGRES_HOST: db-cobros
+      POSTGRES_DB: cobros
+    volumes: ["./servicios/cobros:/app", "./comun:/comun"]
+    depends_on: { db-cobros: { condition: service_healthy } }
+    deploy: { replicas: 2 }
+
+  db-cobros:
+    <<: *base-de-datos
+    environment: { POSTGRES_USER: "${POSTGRES_USER:-logistica}", POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:-logistica}", POSTGRES_DB: cobros }
+    volumes: ["datos_cobros:/var/lib/postgresql"]
+
+  # =========================================================================
+  # Gestión de detalles: fuente de verdad del estado operativo; 2 réplicas
+  # =========================================================================
+  gestion:
+    <<: *servicio
+    build: { context: ., dockerfile: docker/servicio.Dockerfile, args: { SERVICIO: gestion } }
+    environment:
+      <<: *entorno
+      POSTGRES_HOST: db-gestion
+      POSTGRES_DB: gestion
+    volumes: ["./servicios/gestion:/app", "./comun:/comun"]
+    depends_on: { db-gestion: { condition: service_healthy } }
+    deploy: { replicas: 2 }
+
+  # Entrega los eventos del outbox a Monitoreo y Notificaciones
+  gestion-outbox:
+    build: { context: ., dockerfile: docker/servicio.Dockerfile, args: { SERVICIO: gestion } }
+    restart: unless-stopped
+    command: python manage.py procesar_outbox --continuo --intervalo 3
+    environment:
+      <<: *entorno
+      POSTGRES_HOST: db-gestion
+      POSTGRES_DB: gestion
+    volumes: ["./servicios/gestion:/app", "./comun:/comun"]
+    depends_on: { gestion: { condition: service_healthy } }
+
+  db-gestion:
+    <<: *base-de-datos
+    environment: { POSTGRES_USER: "${POSTGRES_USER:-logistica}", POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:-logistica}", POSTGRES_DB: gestion }
+    volumes: ["datos_gestion:/var/lib/postgresql"]
+
+  # =========================================================================
+  # Monitoreo: rastreo público (vista de lectura); 2 réplicas
+  # =========================================================================
+  monitoreo:
+    <<: *servicio
+    build: { context: ., dockerfile: docker/servicio.Dockerfile, args: { SERVICIO: monitoreo } }
+    environment:
+      <<: *entorno
+      POSTGRES_HOST: db-monitoreo
+      POSTGRES_DB: monitoreo
+    volumes: ["./servicios/monitoreo:/app", "./comun:/comun"]
+    depends_on: { db-monitoreo: { condition: service_healthy } }
+    deploy: { replicas: 2 }
+
+  db-monitoreo:
+    <<: *base-de-datos
+    environment: { POSTGRES_USER: "${POSTGRES_USER:-logistica}", POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:-logistica}", POSTGRES_DB: monitoreo }
+    volumes: ["datos_monitoreo:/var/lib/postgresql"]
+
+  # =========================================================================
+  # Notificaciones: medios de contacto e historial de avisos
+  # =========================================================================
+  notificaciones:
+    <<: *servicio
+    build: { context: ., dockerfile: docker/servicio.Dockerfile, args: { SERVICIO: notificaciones } }
+    environment:
+      <<: *entorno
+      POSTGRES_HOST: db-notificaciones
+      POSTGRES_DB: notificaciones
+    volumes: ["./servicios/notificaciones:/app", "./comun:/comun"]
+    depends_on: { db-notificaciones: { condition: service_healthy } }
+
+  db-notificaciones:
+    <<: *base-de-datos
+    environment: { POSTGRES_USER: "${POSTGRES_USER:-logistica}", POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:-logistica}", POSTGRES_DB: notificaciones }
+    volumes: ["datos_notificaciones:/var/lib/postgresql"]
+
+  # =========================================================================
+  # Pruebas de punta a punta y de arquitectura (solo con --profile pruebas)
+  #   docker compose --profile pruebas run --rm pruebas
+  # =========================================================================
+  pruebas:
+    build: { context: ., dockerfile: docker/servicio.Dockerfile, args: { SERVICIO: registro } }
+    profiles: ["pruebas"]
+    working_dir: /repo
+    command: pytest -c pruebas_e2e/pytest.ini --rootdir=/repo comun/pruebas pruebas_e2e
+    environment:
+      GATEWAY_URL: http://gateway
+      PYTHONPATH: /repo/comun
+    volumes: ["./:/repo:ro"]
+    depends_on: { gateway: { condition: service_healthy } }
 
 volumes:
-  datos_postgres:
+  datos_registro:
+  datos_cobros:
+  datos_gestion:
+  datos_monitoreo:
+  datos_notificaciones:
