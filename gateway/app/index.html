@@ -1,0 +1,554 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Envíos · Plataforma Logística</title>
+<style>
+  /* Sin dependencias externas: funciona sin internet. Todo pasa por el gateway (mismo origen). */
+  :root {
+    --papel: #F3F5F4;
+    --hoja: #FFFFFF;
+    --tinta: #1C2430;
+    --gris: #5E6875;
+    --linea: #D8DDE2;
+    --cinta: #F2B705;
+    --ok: #1F7A55;
+    --error: #B42318;
+    --aviso: #9A6700;
+    --radio: 6px;
+    --sans: "Avenir Next", Avenir, "Segoe UI", system-ui, sans-serif;
+    --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body { background: var(--papel); color: var(--tinta); font: 16px/1.5 var(--sans); padding-bottom: 64px; }
+  button, input, select { font: inherit; color: inherit; }
+  :focus-visible { outline: 3px solid var(--cinta); outline-offset: 2px; }
+
+  header { display: flex; align-items: center; gap: 24px; padding: 14px 28px; background: var(--tinta); color: #fff; flex-wrap: wrap; }
+  header h1 { margin: 0; font-size: 19px; font-weight: 600; letter-spacing: .01em; }
+  header h1 span { display: inline-block; width: 14px; height: 14px; background: var(--cinta); margin-right: 10px; vertical-align: -1px; }
+  nav { display: flex; gap: 4px; flex: 1; flex-wrap: wrap; }
+  nav button { background: none; border: 0; color: #C9D1DA; padding: 6px 12px; border-radius: var(--radio); cursor: pointer; }
+  nav button[aria-current="page"] { color: var(--tinta); background: var(--cinta); }
+  nav button[hidden] { display: none; }
+  .quien { display: flex; flex-direction: row; align-items: center; gap: 8px; font-size: 14px; color: #C9D1DA; }
+  .quien select { background: #2A3442; color: #fff; border: 1px solid #3A4656; border-radius: var(--radio); padding: 5px 8px; }
+
+  main { max-width: 820px; margin: 0 auto; padding: 36px 24px; }
+  h2 { font-size: 28px; font-weight: 600; margin: 0 0 6px; }
+  h3 { font-size: 18px; font-weight: 600; margin: 28px 0 10px; }
+  .intro { color: var(--gris); margin: 0 0 26px; max-width: 60ch; }
+
+  .hoja { background: var(--hoja); border: 1px solid var(--linea); border-radius: var(--radio); padding: 22px; }
+  .rejilla { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 14px 18px; }
+  label { display: flex; flex-direction: column; gap: 4px; font-size: 14px; color: var(--gris); }
+  input, select { border: 1px solid var(--linea); border-radius: var(--radio); padding: 8px 10px; background: #fff; color: var(--tinta); min-width: 0; }
+  fieldset { border: 0; padding: 0; margin: 0 0 20px; }
+  legend { font-weight: 600; margin-bottom: 10px; padding: 0; }
+  .check { flex-direction: row; align-items: center; gap: 8px; color: var(--tinta); }
+
+  .acciones { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 8px; }
+  .btn { border: 1px solid var(--tinta); background: var(--tinta); color: #fff; padding: 9px 16px; border-radius: var(--radio); cursor: pointer; }
+  .btn.sec { background: #fff; color: var(--tinta); }
+  .btn.chico { padding: 5px 10px; font-size: 14px; }
+  .btn:disabled { opacity: .5; cursor: wait; }
+
+  .fila-busqueda { display: flex; gap: 10px; }
+  .fila-busqueda input { flex: 1; font-family: var(--mono); font-size: 17px; padding: 11px 12px; }
+
+  /* El elemento memorable: la guía como etiqueta de envío */
+  .etiqueta { display: grid; grid-template-columns: 1fr auto; gap: 6px 20px; background: #fff; border: 2px solid var(--tinta); border-radius: var(--radio); padding: 18px 20px 16px; position: relative; overflow: hidden; }
+  .etiqueta::before { content: ""; position: absolute; inset: 0 0 auto 0; height: 10px; background: var(--cinta); }
+  .etiqueta .guia { font-family: var(--mono); font-size: clamp(20px, 4vw, 30px); font-weight: 600; letter-spacing: .04em; margin-top: 8px; word-break: break-all; }
+  .etiqueta .ruta { color: var(--gris); }
+  .barras { display: flex; align-items: stretch; height: 46px; gap: 2px; margin-top: 8px; grid-column: 1 / -1; }
+  .barras i { background: var(--tinta); }
+
+  .estado { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 13px; background: #E8ECEF; white-space: nowrap; }
+  .estado.ok { background: #DDF1E7; color: var(--ok); }
+  .estado.mal { background: #FBE4E2; color: var(--error); }
+  .estado.ojo { background: #FCEFC7; color: var(--aviso); }
+
+  .camino { list-style: none; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 0; padding: 0; margin: 22px 0 6px; }
+  .camino li { position: relative; padding-top: 22px; font-size: 12.5px; color: var(--gris); text-align: center; line-height: 1.25; }
+  .camino li::before { content: ""; position: absolute; top: 5px; left: 0; right: 0; height: 4px; background: var(--linea); }
+  .camino li::after { content: ""; position: absolute; top: 0; left: 50%; width: 14px; height: 14px; margin-left: -7px; border-radius: 50%; background: #fff; border: 3px solid var(--linea); }
+  .camino li.hecho::before, .camino li.hecho::after { background: var(--tinta); border-color: var(--tinta); }
+  .camino li.ahora { color: var(--tinta); font-weight: 600; }
+  .camino li.ahora::after { background: var(--cinta); border-color: var(--tinta); }
+  .camino li:first-child::before { left: 50%; }
+  .camino li:last-child::before { right: 50%; }
+
+  .historial { list-style: none; padding: 0; margin: 0; }
+  .historial li { display: grid; grid-template-columns: 130px 1fr; gap: 12px; padding: 10px 0; border-top: 1px solid var(--linea); }
+  .historial time { font-size: 14px; color: var(--gris); }
+  .historial small { display: block; color: var(--gris); }
+
+  table { width: 100%; border-collapse: collapse; font-size: 15px; }
+  th { text-align: left; font-weight: 600; color: var(--gris); font-size: 13px; padding: 6px 8px; border-bottom: 1px solid var(--linea); }
+  td { padding: 10px 8px; border-bottom: 1px solid var(--linea); vertical-align: middle; }
+  td.mono, .mono { font-family: var(--mono); font-size: 14px; }
+
+  .tarjeta-op { background: #fff; border: 1px solid var(--linea); border-radius: var(--radio); padding: 16px 18px; margin-bottom: 12px; }
+  .tarjeta-op header { all: unset; display: flex; justify-content: space-between; gap: 12px; align-items: baseline; flex-wrap: wrap; }
+  .tarjeta-op .ruta { color: var(--gris); font-size: 14px; }
+  .paso { display: flex; gap: 8px; flex-wrap: wrap; align-items: end; margin-top: 12px; }
+  .paso label { min-width: 180px; }
+  .detalle { margin-top: 12px; font-size: 14px; border-top: 1px dashed var(--linea); padding-top: 10px; }
+
+  .mensaje { padding: 12px 14px; border-radius: var(--radio); margin: 14px 0; border-left: 4px solid var(--gris); background: #fff; }
+  .mensaje.ok { border-color: var(--ok); }
+  .mensaje.mal { border-color: var(--error); }
+  .mensaje.ojo { border-color: var(--cinta); }
+  .vacio { color: var(--gris); padding: 18px 0; }
+
+  .desglose { display: grid; grid-template-columns: 1fr auto; gap: 2px 20px; font-size: 15px; margin-top: 12px; max-width: 360px; }
+  .desglose b { border-top: 1px solid var(--linea); padding-top: 4px; }
+
+  .salud { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; }
+  .salud div { background: #fff; border: 1px solid var(--linea); border-radius: var(--radio); padding: 12px; }
+  .salud strong { display: block; }
+  .replicas { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 12px; }
+  .replicas span { font-family: var(--mono); font-size: 13px; padding: 6px 8px; border-radius: var(--radio); color: #fff; }
+
+  /* Registro de peticiones: lo que pasa por el gateway */
+  #bitacora { position: fixed; left: 0; right: 0; bottom: 0; background: var(--tinta); color: #DDE3E9; font-size: 13px; z-index: 5; }
+  #bitacora summary { padding: 9px 20px; cursor: pointer; list-style: none; display: flex; gap: 14px; align-items: center; }
+  #bitacora summary::-webkit-details-marker { display: none; }
+  #bitacora ol { list-style: none; margin: 0; padding: 0 20px 12px; max-height: 40vh; overflow: auto; }
+  #bitacora li { display: grid; grid-template-columns: 96px 46px 1fr 44px 120px 130px; gap: 10px; padding: 4px 0; border-top: 1px solid #2E3948; font-family: var(--mono); font-size: 12.5px; }
+  .c2 { color: #7FD1A8; } .c4 { color: #F2C14E; } .c5 { color: #FF9C8F; }
+
+  @media (max-width: 640px) {
+    header { padding: 12px 16px; }
+    main { padding: 24px 16px; }
+    .camino { grid-auto-flow: row; grid-auto-columns: auto; }
+    .camino li { text-align: left; padding: 0 0 10px 26px; }
+    .camino li::before { top: 0; bottom: 0; left: 5px; right: auto; width: 4px; height: auto; }
+    .camino li::after { left: 0; margin-left: 0; }
+    .camino li:first-child::before { left: 5px; top: 7px; }
+    .camino li:last-child::before { right: auto; bottom: auto; height: 7px; }
+    .etiqueta { grid-template-columns: 1fr; }
+    .etiqueta > div[style] { text-align: left !important; }
+    #bitacora summary > span:first-child { display: none; }
+    .historial li { grid-template-columns: 1fr; gap: 2px; }
+    #bitacora li { grid-template-columns: 44px 1fr 40px; }
+    #bitacora li .opc { display: none; }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .aparece { animation: aparece .35s ease-out; }
+    @keyframes aparece { from { opacity: 0; transform: translateY(6px); } }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1><span aria-hidden="true"></span>Envíos</h1>
+  <nav aria-label="Secciones">
+    <button data-vista="rastrear">Rastrear</button>
+    <button data-vista="enviar" data-rol="CLIENTE">Enviar</button>
+    <button data-vista="mis" data-rol="CLIENTE">Mis envíos</button>
+    <button data-vista="operacion" data-rol="OPERADOR_SUCURSAL REPARTIDOR">Paquetes</button>
+    <button data-vista="sistema">Sistema</button>
+  </nav>
+  <label class="quien">Entrar como
+    <select id="identidad">
+      <option value="">Visitante (sin cuenta)</option>
+      <option value="CLIENTE|cli-102">Cliente · cli-102</option>
+      <option value="CLIENTE|cli-205">Cliente · cli-205</option>
+      <option value="OPERADOR_SUCURSAL|op-cmx-01">Operador CDMX · op-cmx-01</option>
+      <option value="REPARTIDOR|rep-cmx-01">Repartidor CDMX · rep-cmx-01</option>
+      <option value="REPARTIDOR|rep-cmx-02">Repartidor CDMX · rep-cmx-02</option>
+      <option value="OPERADOR_SUCURSAL|op-yuc-01">Operador Mérida · op-yuc-01</option>
+      <option value="REPARTIDOR|rep-yuc-01">Repartidor Mérida · rep-yuc-01</option>
+      <option value="OPERADOR_SUCURSAL|op-jal-01">Operador Guadalajara · op-jal-01</option>
+      <option value="REPARTIDOR|rep-jal-01">Repartidor Guadalajara · rep-jal-01</option>
+      <option value="OPERADOR_SUCURSAL|op-nle-01">Operador Monterrey · op-nle-01</option>
+      <option value="REPARTIDOR|rep-nle-01">Repartidor Monterrey · rep-nle-01</option>
+    </select>
+  </label>
+</header>
+
+<main id="vista" tabindex="-1"></main>
+
+<details id="bitacora">
+  <summary><span>Peticiones al gateway</span><span id="ultima">Aún no hay peticiones.</span></summary>
+  <ol id="peticiones"></ol>
+</details>
+
+<script>
+"use strict";
+
+// ---------------------------------------------------------------- datos fijos
+const ESTADOS = {
+  PENDIENTE_PAGO: "Procesando pago", CONFIRMADO: "Confirmado", RECOLECCION_ASIGNADA: "Recolección asignada",
+  RECOLECTADO: "Recolectado", RECIBIDO_EN_SUCURSAL: "En sucursal de origen", EN_TRANSITO: "En tránsito",
+  EN_SUCURSAL_DESTINO: "En sucursal de destino", EN_REPARTO: "En reparto", ENTREGADO: "Entregado",
+  INCIDENCIA: "Incidencia", CANCELADO: "Cancelado",
+};
+const ACCIONES = {
+  RECOLECCION_ASIGNADA: "Asignar recolección", RECOLECTADO: "Marcar recolectado", RECIBIDO_EN_SUCURSAL: "Recibir en sucursal",
+  EN_TRANSITO: "Despachar", EN_SUCURSAL_DESTINO: "Recibir en destino", EN_REPARTO: "Asignar reparto",
+  ENTREGADO: "Marcar entregado", INCIDENCIA: "Reportar incidencia", CONFIRMADO: "Reprogramar recolección",
+};
+const INCIDENCIAS = {
+  DESTINATARIO_AUSENTE: "No había nadie para recibir", CLIENTE_NO_DISPONIBLE: "No había nadie en la recolección",
+  DIRECCION_INCORRECTA: "Dirección incorrecta", PAQUETE_DANADO: "Paquete dañado", RETRASO_OPERATIVO: "Retraso en la ruta", OTRO: "Otra",
+};
+const CAMINO_DOMICILIO = ["CONFIRMADO", "RECOLECCION_ASIGNADA", "RECOLECTADO", "RECIBIDO_EN_SUCURSAL", "EN_TRANSITO", "EN_SUCURSAL_DESTINO", "EN_REPARTO", "ENTREGADO"];
+const CAMINO_SUCURSAL = ["CONFIRMADO", "RECIBIDO_EN_SUCURSAL", "EN_TRANSITO", "EN_SUCURSAL_DESTINO", "EN_REPARTO", "ENTREGADO"];
+const DIRECCIONES = {
+  CMX: { nombre: "Ciudad de México", calle: "Av. Insurgentes Sur", numero: "1602", colonia: "Crédito Constructor", ciudad: "Ciudad de México", codigo_postal: "03940" },
+  YUC: { nombre: "Mérida, Yucatán", calle: "Calle 60", numero: "491", colonia: "Centro", ciudad: "Mérida", codigo_postal: "97000" },
+  JAL: { nombre: "Guadalajara, Jalisco", calle: "Av. Chapultepec", numero: "15", colonia: "Americana", ciudad: "Guadalajara", codigo_postal: "44160" },
+  NLE: { nombre: "Monterrey, Nuevo León", calle: "Av. Constitución", numero: "300", colonia: "Centro", ciudad: "Monterrey", codigo_postal: "64000" },
+};
+const TARJETAS = { "4242424242424242": "Aprobada", "4000000000009995": "Sin fondos", "4000000000000002": "Declinada", "4000000000000069": "Expirada" };
+
+// ---------------------------------------------------------------- utilidades
+const $ = (s, r = document) => r.querySelector(s);
+const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const dinero = (v) => v == null ? "—" : Number(v).toLocaleString("es-MX", { style: "currency", currency: "MXN" });
+const fecha = (v) => v ? new Date(v).toLocaleString("es-MX", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "";
+const clave = () => (crypto.randomUUID ? crypto.randomUUID() : "k-" + Date.now() + "-" + Math.random().toString(16).slice(2));
+const estadoChip = (e) => {
+  const tono = e === "ENTREGADO" || e === "CONFIRMADO" || e === "CAPTURADA" || e === "ENVIADA" ? "ok"
+    : e === "CANCELADO" || e === "RECHAZADA" ? "mal" : e === "INCIDENCIA" || e === "ANULADA" || e === "REEMBOLSADA" ? "ojo" : "";
+  return `<span class="estado ${tono}">${esc(ESTADOS[e] || e.charAt(0) + e.slice(1).toLowerCase().replaceAll("_", " "))}</span>`;
+};
+
+let quien = null;  // {rol, id}
+try { const g = localStorage.getItem("identidad"); if (g) $("#identidad").value = g; } catch (_) { /* sin almacenamiento */ }
+
+// Toda petición pasa por aquí: agrega la identidad y deja rastro en la bitácora.
+async function api(metodo, ruta, cuerpo, extra = {}) {
+  const h = { Accept: "application/json", ...extra };
+  if (quien) { h["X-User-Role"] = quien.rol; h["X-User-Id"] = quien.id; }
+  if (cuerpo) h["Content-Type"] = "application/json";
+  const inicio = performance.now();
+  let r, datos = null;
+  try {
+    r = await fetch(ruta, { method: metodo, headers: h, body: cuerpo ? JSON.stringify(cuerpo) : undefined });
+    const texto = await r.text();
+    try { datos = texto ? JSON.parse(texto) : null; } catch (_) { datos = { mensaje: texto.slice(0, 200) }; }
+  } catch (e) {
+    anotar(metodo, ruta, 0, null, null, Math.round(performance.now() - inicio));
+    return { status: 0, datos: { mensaje: "No hay respuesta del gateway. ¿Está levantado el sistema?" }, headers: new Headers() };
+  }
+  anotar(metodo, ruta, r.status, r.headers.get("X-Instancia"), r.headers.get("X-Request-Id"), Math.round(performance.now() - inicio));
+  return { status: r.status, datos, headers: r.headers };
+}
+
+function anotar(metodo, ruta, status, instancia, rid, ms) {
+  const li = document.createElement("li");
+  const c = status >= 500 || status === 0 ? "c5" : status >= 400 ? "c4" : "c2";
+  li.innerHTML = `<span class="opc">${new Date().toLocaleTimeString("es-MX")}</span><span>${metodo}</span><span>${esc(ruta)}</span>` +
+    `<span class="${c}">${status || "—"}</span><span class="opc">${esc(instancia || "")}</span><span class="opc">${esc((rid || "").slice(0, 8))} ${ms} ms</span>`;
+  const ol = $("#peticiones"); ol.prepend(li);
+  while (ol.children.length > 30) ol.lastChild.remove();
+  $("#ultima").innerHTML = `${metodo} ${esc(ruta)} <span class="${c}">${status || "sin respuesta"}</span>${instancia ? " · réplica " + esc(instancia) : ""}`;
+}
+
+const errorDe = (r) => (r.datos && (r.datos.mensaje || r.datos.detail)) || `Respuesta ${r.status}.`;
+const aviso = (tono, html) => `<div class="mensaje ${tono} aparece" role="status">${html}</div>`;
+
+function barras(texto) {
+  let html = "";
+  for (const ch of texto.replaceAll("-", "")) {
+    const n = ch.charCodeAt(0);
+    html += `<i style="width:${1 + (n % 3)}px"></i><i style="width:${1 + ((n >> 2) % 2)}px;background:none"></i>`;
+  }
+  return `<div class="barras" aria-hidden="true">${html}</div>`;
+}
+
+function camino(estado, modalidad, antes) {
+  const pasos = modalidad === "ENTREGA_EN_SUCURSAL" ? CAMINO_SUCURSAL : CAMINO_DOMICILIO;
+  const actual = estado === "INCIDENCIA" ? antes : estado;
+  const i = pasos.indexOf(actual);
+  return `<ol class="camino">${pasos.map((p, k) =>
+    `<li class="${k < i || (k === i && p === "ENTREGADO") ? "hecho" : ""} ${k === i ? "ahora hecho" : ""}">${esc(ESTADOS[p])}</li>`).join("")}</ol>`;
+}
+
+// ---------------------------------------------------------------- vistas
+const vistas = {};
+
+vistas.rastrear = (guiaInicial = "") => {
+  $("#vista").innerHTML = `
+    <h2>Rastrear un paquete</h2>
+    <p class="intro">Escribe la guía que llegó por correo. No necesitas cuenta.</p>
+    <form class="fila-busqueda" id="f-rastreo">
+      <input id="guia" aria-label="Número de guía" placeholder="MX-CMX-YUC-2026-XXXXXXXX" value="${esc(guiaInicial)}" autocomplete="off" required>
+      <button class="btn">Rastrear</button>
+    </form>
+    <div id="r-rastreo"></div>`;
+  $("#f-rastreo").onsubmit = (e) => { e.preventDefault(); rastrear($("#guia").value.trim().toUpperCase()); };
+  if (guiaInicial) rastrear(guiaInicial);
+};
+
+async function rastrear(guia) {
+  const caja = $("#r-rastreo");
+  const r = await api("GET", `/api/v1/monitoreo/${encodeURIComponent(guia)}/`);
+  if (r.status === 404) { caja.innerHTML = aviso("ojo", "No encontramos esa guía. Revisa que esté completa; si acabas de pagar o de mover el paquete, espera unos segundos: el rastreo se actualiza con un pequeño retraso."); return; }
+  if (r.status !== 200) { caja.innerHTML = aviso("mal", esc(errorDe(r))); return; }
+  const d = r.datos;
+  caja.innerHTML = `
+    <div class="aparece" style="margin-top:24px">
+      <div class="etiqueta">
+        <div><div class="guia">${esc(d.guia)}</div><div class="ruta">${esc(d.origen)} → ${esc(d.destino)}</div></div>
+        <div style="text-align:right">${estadoChip(d.estado)}<div class="ruta" style="font-size:14px;margin-top:6px">${esc(d.servicio === "EXPRESS" ? "Express" : "Estándar")}</div></div>
+        ${barras(d.guia)}
+      </div>
+      ${d.estado === "CANCELADO" ? "" : camino(d.estado, d.modalidad, (d.historial || []).slice(-2, -1)[0]?.estado)}
+      <h3>Historial</h3>
+      <ol class="historial">${(d.historial || []).slice().reverse().map((h) =>
+        `<li><time>${fecha(h.fecha)}</time><div>${esc(h.descripcion)}<small>${esc(h.ubicacion || "")}</small></div></li>`).join("")}</ol>
+      <div class="acciones"><button class="btn sec chico" id="otra-vez">Actualizar</button></div>
+    </div>`;
+  $("#otra-vez").onclick = () => rastrear(guia);
+}
+
+vistas.enviar = () => {
+  const opciones = (sel) => Object.entries(DIRECCIONES).map(([k, v]) => `<option value="${k}" ${k === sel ? "selected" : ""}>${v.nombre}</option>`).join("");
+  $("#vista").innerHTML = `
+    <h2>Enviar un paquete</h2>
+    <p class="intro">Cotiza, paga y recibe tu guía al momento. Usamos direcciones de ejemplo en cada ciudad para que la prueba sea rápida.</p>
+    <form class="hoja" id="f-envio">
+      <fieldset><legend>Ruta y servicio</legend><div class="rejilla">
+        <label>Desde<select name="origen">${opciones("CMX")}</select></label>
+        <label>Hasta<select name="destino">${opciones("YUC")}</select></label>
+        <label>Servicio<select name="servicio"><option value="ESTANDAR">Estándar</option><option value="EXPRESS">Express</option></select></label>
+        <label>Entrega del paquete<select name="modalidad"><option value="RECOLECCION_DOMICILIO">Lo recogen en mi domicilio</option><option value="ENTREGA_EN_SUCURSAL">Lo llevo a la sucursal</option></select></label>
+      </div></fieldset>
+      <fieldset><legend>Paquete</legend><div class="rejilla">
+        <label>Peso (kg)<input name="peso_kg" type="number" step="0.1" min="0.1" value="3.2" required></label>
+        <label>Largo (cm)<input name="largo_cm" type="number" min="1" value="30" required></label>
+        <label>Ancho (cm)<input name="ancho_cm" type="number" min="1" value="20" required></label>
+        <label>Alto (cm)<input name="alto_cm" type="number" min="1" value="15" required></label>
+        <label>Contenido<input name="contenido" value="Libros" required></label>
+        <label>Valor declarado (MXN)<input name="valor" type="number" min="0" value="0"></label>
+      </div></fieldset>
+      <fieldset><legend>Quién envía y quién recibe</legend><div class="rejilla">
+        <label>Remitente<input name="r_nombre" value="Ana Torres" required></label>
+        <label>Correo<input name="r_email" type="email" value="ana@example.com" required></label>
+        <label>Teléfono<input name="r_tel" value="5512345678" pattern="\\d{10}" required></label>
+        <label>Destinatario<input name="d_nombre" value="Carlos Pérez" required></label>
+        <label>Teléfono<input name="d_tel" value="9991234567" pattern="\\d{10}" required></label>
+      </div></fieldset>
+      <fieldset><legend>Pago</legend><div class="rejilla">
+        <label>Tarjeta de prueba<select name="tarjeta">${Object.entries(TARJETAS).map(([n, t]) => `<option value="${n}">${t} · ${n.slice(-4)}</option>`).join("")}</select></label>
+      </div>
+      <label class="check" style="margin-top:12px"><input type="checkbox" name="falla"> Simular que Gestión no responde (criterio 3)</label></fieldset>
+      <div class="acciones">
+        <button class="btn sec" type="button" id="cotizar">Cotizar</button>
+        <button class="btn" id="pagar">Pagar y generar guía</button>
+      </div>
+      <div id="r-cotizacion"></div>
+    </form>
+    <div id="r-envio"></div>`;
+  $("#cotizar").onclick = cotizar;
+  $("#f-envio").onsubmit = (e) => { e.preventDefault(); pagar(clave()); };
+};
+
+function leerFormulario() {
+  const f = Object.fromEntries(new FormData($("#f-envio")));
+  const dir = (k) => { const { nombre, ...resto } = DIRECCIONES[k]; return { ...resto, estado: k }; };
+  return {
+    f,
+    cotizacion: {
+      origen_estado: f.origen, destino_estado: f.destino, peso_kg: +f.peso_kg, largo_cm: +f.largo_cm, ancho_cm: +f.ancho_cm,
+      alto_cm: +f.alto_cm, servicio: f.servicio, recoleccion_domicilio: f.modalidad === "RECOLECCION_DOMICILIO", valor_declarado: +f.valor || 0,
+    },
+    envio: {
+      remitente: { nombre: f.r_nombre, email: f.r_email, telefono: f.r_tel }, origen: dir(f.origen),
+      destinatario: { nombre: f.d_nombre, telefono: f.d_tel }, destino: dir(f.destino),
+      paquete: { peso_kg: +f.peso_kg, largo_cm: +f.largo_cm, ancho_cm: +f.ancho_cm, alto_cm: +f.alto_cm, descripcion_contenido: f.contenido, valor_declarado: +f.valor || 0 },
+      servicio: f.servicio, modalidad: f.modalidad,
+      pago: { numero_tarjeta: f.tarjeta, titular: f.r_nombre.toUpperCase(), expiracion: "12/30", cvv: "123" },
+    },
+  };
+}
+
+async function cotizar() {
+  const r = await api("POST", "/api/v1/cobros/cotizaciones/", leerFormulario().cotizacion);
+  const caja = $("#r-cotizacion");
+  if (r.status !== 200) { caja.innerHTML = aviso("mal", esc(errorDe(r))); return; }
+  const d = r.datos, g = d.desglose || {};
+  const filas = [["Flete", g.flete], ["Combustible", g.recargo_combustible], ["Recolección", g.recoleccion_domicilio], ["Seguro", g.seguro], ["IVA", g.iva]]
+    .filter(([, v]) => v && Number(v) > 0).map(([k, v]) => `<span>${k}</span><span>${dinero(v)}</span>`).join("");
+  caja.innerHTML = `<div class="desglose aparece">${filas}<b>Total</b><b>${dinero(d.total)}</b></div>
+    <p class="intro" style="margin:8px 0 0">Zona ${esc(d.zona)}, se cobra por ${esc(d.peso_facturable_kg)} kg, llega en unos ${esc(d.dias_habiles_estimados)} días hábiles.</p>`;
+}
+
+async function pagar(k, repetida = false) {
+  const { f, envio } = leerFormulario();
+  const btn = $("#pagar"); btn.disabled = true;
+  const extra = { "Idempotency-Key": k };
+  if (f.falla) extra["X-Simular-Falla"] = "gestion.registrar";
+  const r = await api("POST", "/api/v1/envios/", envio, extra);
+  btn.disabled = false;
+  const caja = $("#r-envio"), d = r.datos || {};
+  const replay = r.headers.get("Idempotent-Replayed") === "true";
+  if (r.status === 201) {
+    caja.innerHTML = `<div class="aparece" style="margin-top:24px">
+      ${replay ? aviso("ok", "Recibimos la misma solicitud otra vez: es la misma guía y <strong>no se hizo un segundo cobro</strong>.") : ""}
+      <div class="etiqueta">
+        <div><div class="guia">${esc(d.guia)}</div><div class="ruta">${esc(d.origen?.ciudad)} → ${esc(d.destino?.ciudad)}</div></div>
+        <div style="text-align:right">${estadoChip(d.estado)}<div style="margin-top:6px;font-weight:600">${dinero(d.costo?.total)}</div></div>
+        ${barras(d.guia)}
+      </div>
+      <div class="acciones">
+        <button class="btn" id="ir-rastreo">Rastrear este envío</button>
+        <button class="btn sec" id="repetir">Enviar otra vez la misma solicitud</button>
+      </div></div>`;
+    $("#ir-rastreo").onclick = () => ir("rastrear", d.guia);
+    $("#repetir").onclick = () => pagar(k, true);
+  } else if (r.status === 402) {
+    caja.innerHTML = aviso("mal", `<strong>Pago rechazado.</strong> ${esc(d.detalle_cancelacion)} No se generó guía ni se hizo ningún cargo.`);
+  } else if (r.status === 503 && d.estado === "CANCELADO") {
+    caja.innerHTML = aviso("ojo", `<strong>No pudimos registrar tu envío.</strong> ${esc(d.detalle_cancelacion)} Puedes revisarlo en Mis envíos y en tus cobros.`);
+  } else {
+    caja.innerHTML = aviso("mal", esc(errorDe(r)) + (d.detalles ? `<pre class="mono" style="white-space:pre-wrap;margin:8px 0 0">${esc(JSON.stringify(d.detalles, null, 1))}</pre>` : ""));
+  }
+}
+
+vistas.mis = async () => {
+  $("#vista").innerHTML = `<h2>Mis envíos</h2><p class="intro">Tus envíos, lo que se te cobró y los avisos que recibiste.</p>
+    <div id="mis-envios" class="hoja">Cargando…</div><div id="mis-msg"></div>
+    <h3>Cobros</h3><div id="mis-cobros" class="hoja">Cargando…</div>
+    <h3>Avisos</h3><div id="mis-avisos" class="hoja">Cargando…</div>`;
+  const [e, c, n] = await Promise.all([api("GET", "/api/v1/envios/"), api("GET", "/api/v1/cobros/transacciones/"), api("GET", "/api/v1/notificaciones/")]);
+  $("#mis-envios").innerHTML = e.status !== 200 ? esc(errorDe(e)) : !e.datos.length ? `<p class="vacio">Aún no tienes envíos. Crea uno en Enviar.</p>` :
+    `<table><thead><tr><th>Guía</th><th>Destino</th><th>Estado</th><th>Total</th><th></th></tr></thead><tbody>${e.datos.map((x) => `
+      <tr><td class="mono">${x.guia ? esc(x.guia) : "sin guía"}</td><td>${esc(x.destino)}</td><td>${estadoChip(x.estado)}</td><td>${dinero(x.costo_total)}</td>
+      <td style="text-align:right;white-space:nowrap">${x.guia && x.estado === "CONFIRMADO" ? `<button class="btn sec chico" data-rastrear="${esc(x.guia)}">Rastrear</button> <button class="btn sec chico" data-cancelar="${esc(x.guia)}">Cancelar</button>` : ""}</td></tr>`).join("")}</tbody></table>`;
+  $("#mis-cobros").innerHTML = c.status !== 200 ? esc(errorDe(c)) : !c.datos.length ? `<p class="vacio">Sin cobros todavía.</p>` :
+    `<table><thead><tr><th>Fecha</th><th>Tarjeta</th><th>Monto</th><th>Estado</th></tr></thead><tbody>${c.datos.map((x) =>
+      `<tr><td>${fecha(x.creada_en)}</td><td class="mono">•••• ${esc(x.tarjeta_ultimos4)}</td><td>${dinero(x.monto)}</td><td>${estadoChip(x.estado)}</td></tr>`).join("")}</tbody></table>`;
+  $("#mis-avisos").innerHTML = n.status !== 200 ? esc(errorDe(n)) : !n.datos.length ? `<p class="vacio">Sin avisos todavía.</p>` :
+    `<table><thead><tr><th>Fecha</th><th>Para</th><th>Mensaje</th></tr></thead><tbody>${n.datos.slice(0, 12).map((x) =>
+      `<tr><td>${fecha(x.creada_en)}</td><td>${esc(x.canal)} ${esc(x.destino)}</td><td>${esc(x.mensaje)}</td></tr>`).join("")}</tbody></table>`;
+  document.querySelectorAll("[data-rastrear]").forEach((b) => b.onclick = () => ir("rastrear", b.dataset.rastrear));
+  document.querySelectorAll("[data-cancelar]").forEach((b) => b.onclick = async () => {
+    const r = await api("POST", `/api/v1/envios/${encodeURIComponent(b.dataset.cancelar)}/cancelar/`);
+    if (r.status === 200) { await vistas.mis(); $("#mis-msg").innerHTML = aviso("ok", "Envío cancelado. El reembolso aparece en tus cobros."); }
+    else $("#mis-msg").innerHTML = aviso("mal", esc(errorDe(r)));
+  });
+};
+
+vistas.operacion = async () => {
+  const esOperador = quien?.rol === "OPERADOR_SUCURSAL";
+  $("#vista").innerHTML = `<h2>${esOperador ? "Paquetes de mi sucursal" : "Mis paquetes asignados"}</h2>
+    <p class="intro">${esOperador ? "Asigna recolecciones y repartos, y registra cada recepción y despacho." : "Recolecta y entrega los paquetes que te asignaron."}</p>
+    <div id="op-msg"></div><div id="op-lista">Cargando…</div>`;
+  const [l, rep] = await Promise.all([api("GET", "/api/v1/operaciones/envios/"),
+    esOperador ? api("GET", "/api/v1/operaciones/repartidores/") : Promise.resolve({ status: 200, datos: [] })]);
+  const repartidores = rep.status === 200 ? rep.datos : [];
+  const lista = $("#op-lista");
+  if (l.status !== 200) { lista.innerHTML = aviso("mal", esc(errorDe(l))); return; }
+  const activos = l.datos.filter((x) => x.siguientes_estados.length);
+  if (!activos.length) { lista.innerHTML = `<p class="vacio">No tienes paquetes pendientes.${esOperador ? " Cuando un cliente pague un envío desde tu ciudad, aparecerá aquí." : ""}</p>`; return; }
+  lista.innerHTML = activos.map((x) => `
+    <article class="tarjeta-op" data-guia="${esc(x.guia)}">
+      <header><span class="mono">${esc(x.guia)}</span>${estadoChip(x.estado)}</header>
+      <div class="ruta">${esc(x.origen_ciudad)} → ${esc(x.destino_ciudad)} · ${x.modalidad === "ENTREGA_EN_SUCURSAL" ? "lo lleva el cliente" : "recolección a domicilio"}${x.repartidor ? " · repartidor " + esc(x.repartidor) : ""}</div>
+      <div class="paso">${x.siguientes_estados.map((s) => `<button class="btn chico ${s === "INCIDENCIA" ? "sec" : ""}" data-estado="${s}">${esc(ACCIONES[s] || ESTADOS[s])}</button>`).join("")}
+        <button class="btn sec chico" data-detalle>Ver detalle</button></div>
+      <div class="extra"></div><div class="detalle" hidden></div>
+    </article>`).join("");
+
+  lista.querySelectorAll(".tarjeta-op").forEach((card) => {
+    const guia = card.dataset.guia, extra = $(".extra", card);
+    card.querySelectorAll("[data-estado]").forEach((b) => b.onclick = () => {
+      const estado = b.dataset.estado;
+      let campo = "";
+      if (estado === "RECOLECCION_ASIGNADA" || estado === "EN_REPARTO") {
+        campo = `<label>Repartidor<select name="repartidor_id">${repartidores.map((p) => `<option value="${esc(p.identificador)}">${esc(p.nombre)} · ${esc(p.identificador)}</option>`).join("")}</select></label>`;
+      } else if (estado === "ENTREGADO") {
+        campo = `<label>Quién recibió<input name="recibido_por" required value="Carlos Pérez"></label>`;
+      } else if (estado === "INCIDENCIA") {
+        campo = `<label>Qué pasó<select name="tipo_incidencia">${Object.entries(INCIDENCIAS).map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}</select></label>`;
+      }
+      if (!campo) return enviarPaso(guia, { estado });
+      extra.innerHTML = `<form class="paso">${campo}<button class="btn chico">${esc(ACCIONES[estado])}</button></form>`;
+      $("form", extra).onsubmit = (e) => { e.preventDefault(); enviarPaso(guia, { estado, ...Object.fromEntries(new FormData(e.target)) }); };
+    });
+    $("[data-detalle]", card).onclick = () => detalle(guia, $(".detalle", card));
+  });
+};
+
+async function enviarPaso(guia, cuerpo) {
+  const r = await api("POST", `/api/v1/operaciones/envios/${encodeURIComponent(guia)}/eventos/`, cuerpo);
+  if (r.status === 201) {
+    await vistas.operacion();
+    $("#op-msg").innerHTML = aviso("ok", `${esc(guia)} ahora está <strong>${esc(ESTADOS[r.datos.estado] || r.datos.estado)}</strong>. El rastreo público lo mostrará en unos segundos.`);
+  } else {
+    $("#op-msg").innerHTML = aviso("mal", esc(errorDe(r)));
+  }
+}
+
+async function detalle(guia, caja) {
+  if (!caja.hidden) { caja.hidden = true; return; }
+  const r = await api("GET", `/api/v1/operaciones/envios/${encodeURIComponent(guia)}/`);
+  caja.hidden = false;
+  if (r.status !== 200) { caja.innerHTML = esc(errorDe(r)); return; }
+  const dl = r.datos.datos_logisticos, lado = (t, d) => d ? `<p><strong>${t}:</strong> ${esc(d.contacto)}, ${esc(d.telefono)}<br>${esc(d.direccion)}${d.referencias ? " (" + esc(d.referencias) + ")" : ""}</p>` : "";
+  caja.innerHTML = (dl ? (dl.disponible ? lado("Recolección", dl.recoleccion) + lado("Entrega", dl.entrega) : `<p>${esc(dl.mensaje)}</p>`) : "") +
+    `<ol class="historial">${r.datos.eventos.slice().reverse().map((ev) =>
+      `<li><time>${fecha(ev.ocurrido_en)}</time><div>${esc(ESTADOS[ev.estado] || ev.estado)}<small>${esc(ev.actor_id)}${ev.descripcion ? " · " + esc(ev.descripcion) : ""}</small></div></li>`).join("")}</ol>`;
+}
+
+vistas.sistema = async () => {
+  $("#vista").innerHTML = `<h2>Sistema</h2>
+    <p class="intro">Cinco servicios, cada uno con su propia base de datos, detrás de un solo gateway. Aquí ves cuáles responden y qué réplica atiende cada petición.</p>
+    <div class="salud" id="salud"></div>
+    <h3>Balanceo entre réplicas</h3>
+    <p class="intro" style="margin-bottom:10px">Ocho consultas seguidas a Cobros. Cada color es una réplica distinta.</p>
+    <button class="btn sec" id="balanceo">Probar balanceo</button><div class="replicas" id="replicas"></div>`;
+  const servicios = ["registro", "cobros", "gestion", "monitoreo", "notificaciones"];
+  const nombres = ["Registro", "Cobros", "Gestión", "Monitoreo", "Notificaciones"];
+  const res = await Promise.all(servicios.map((s) => api("GET", `/salud/${s}/`)));
+  $("#salud").innerHTML = res.map((r, i) => `<div><strong>${nombres[i]}</strong>${r.status === 200 ? `<span class="estado ok">Responde</span>` : `<span class="estado mal">Sin respuesta</span>`}
+    <span class="mono" style="display:block;color:var(--gris);margin-top:6px">${esc(r.datos?.instancia || "")}</span></div>`).join("");
+  $("#balanceo").onclick = async () => {
+    const colores = {}, paleta = ["#1C2430", "#2F6F9F", "#7A4FB3", "#1F7A55"];
+    const caja = $("#replicas"); caja.innerHTML = "";
+    for (let i = 0; i < 8; i++) {
+      const r = await api("GET", "/api/v1/cobros/tarifas/");
+      const inst = r.headers.get("X-Instancia") || "?";
+      colores[inst] ??= paleta[Object.keys(colores).length % paleta.length];
+      caja.insertAdjacentHTML("beforeend", `<span class="aparece" style="background:${colores[inst]}">${i + 1} · ${esc(inst.slice(0, 6))}</span>`);
+    }
+  };
+};
+
+// ---------------------------------------------------------------- navegación
+function aplicarIdentidad() {
+  const v = $("#identidad").value;
+  quien = v ? { rol: v.split("|")[0], id: v.split("|")[1] } : null;
+  try { localStorage.setItem("identidad", v); } catch (_) { /* sin almacenamiento */ }
+  document.querySelectorAll("nav button").forEach((b) => { b.hidden = !!b.dataset.rol && !(quien && b.dataset.rol.split(" ").includes(quien.rol)); });
+}
+
+let vistaActual = "rastrear";
+function ir(nombre, arg) {
+  const boton = $(`nav button[data-vista="${nombre}"]`);
+  if (!boton || boton.hidden) nombre = "rastrear";
+  vistaActual = nombre;
+  document.querySelectorAll("nav button").forEach((b) => b.dataset.vista === nombre ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current"));
+  vistas[nombre](arg);
+  $("#vista").focus({ preventScroll: true });
+}
+
+document.querySelectorAll("nav button").forEach((b) => b.onclick = () => ir(b.dataset.vista));
+$("#identidad").onchange = () => {
+  aplicarIdentidad();
+  const inicio = quien?.rol === "CLIENTE" ? "enviar" : quien ? "operacion" : "rastrear";
+  ir(inicio);
+};
+aplicarIdentidad();
+ir(quien?.rol === "CLIENTE" ? "enviar" : quien ? "operacion" : "rastrear");
+</script>
+</body>
+</html>
